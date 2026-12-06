@@ -13,6 +13,9 @@ from typing import Any, Iterator
 import config
 
 DB_TYPE = config.settings.db_type
+# 查询上限由 app 层配置；MySQL 没有进度回调，只能靠驱动 read_timeout 兜住，
+# 留 2 秒余量，让“读取超时”先于连接被判定为死连接
+QUERY_TIMEOUT = config.settings.sql_timeout_seconds
 MYSQL_CONFIG = {
     'host': config.settings.mysql_host,
     'port': config.settings.mysql_port,
@@ -20,6 +23,9 @@ MYSQL_CONFIG = {
     'password': config.settings.mysql_password,
     'database': config.settings.mysql_database,
     'charset': 'utf8mb4',
+    'connect_timeout': 5,
+    'read_timeout': int(QUERY_TIMEOUT + 2),
+    'write_timeout': 10,
 }
 
 

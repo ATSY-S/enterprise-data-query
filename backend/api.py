@@ -8,6 +8,7 @@
 - 类型注解完整
 """
 import json
+import time
 from typing import Any
 
 from fastapi import FastAPI, File, Form, Header, Request, UploadFile
@@ -30,7 +31,7 @@ from labels import column_labels
 from rate_limit import SlidingWindowLimiter
 from schemas import (ApiResponse, ExecuteRequest, ImportRequest, LoginRequest,
                      QueryRequest, ReviewRequest, SQLRequest)
-from tools import execute_sql, get_statistics, list_history
+from tools import execute_sql, get_statistics, list_history, save_history
 from chart_service import build_chart
 
 setup_logging()
@@ -175,9 +176,17 @@ def preview(req: SQLRequest, user: CurrentUser) -> ApiResponse:
 
 @app.post('/api/execute')
 def execute(req: ExecuteRequest, user: CurrentUser) -> ApiResponse:
-    """执行用户确认过的 SQL。"""
+    """执行用户确认过的 SQL。
+
+    「先确认 SQL」模式走的就是这条路径，必须与 /api/query 一样留痕，
+    否则开了开关的查询在历史里查不到，审计链就断了。
+    """
     _enforce(_sql_execs, user['username'], 'SQL 执行')
+    t0 = time.perf_counter()
     result = execute_sql(req.sql)
+    elapsed = round(time.perf_counter() - t0, 2)
+    save_history(req.question or '(人工确认模式)', req.sql, result['success'],
+                 result['row_count'], elapsed, username=user['username'])
     payload: dict[str, Any] = {
         'question': req.question, 'sql': req.sql,
         'success': result['success'], 'columns': result['columns'],

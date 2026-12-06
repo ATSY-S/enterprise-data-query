@@ -13,7 +13,8 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
-from config import DATABASE_PATH, HISTORY_DB, CHARTS_DIR, REPORTS_DIR
+from config import CHARTS_DIR, DATABASE_PATH, HISTORY_DB, REPORTS_DIR
+import config
 import db
 
 plt.rcParams['font.sans-serif'] = ['SimHei', 'Microsoft YaHei', 'DejaVu Sans']
@@ -25,7 +26,7 @@ FORBIDDEN_REPLACE = re.compile(r'\bREPLACE\b(?!\s*\()', re.I)
 FORBIDDEN_PRAGMA = re.compile(r'\bPRAGMA\b', re.I)
 
 # 单次查询的保护阈值：超时中断、结果集截断
-SQL_TIMEOUT_SECONDS = 8.0
+SQL_TIMEOUT_SECONDS = config.settings.sql_timeout_seconds
 MAX_ROWS = 5000
 
 
@@ -93,7 +94,7 @@ def _arm_timeout(conn) -> bool:
     每 5000 条虚拟机指令检查一次，正常查询开销可忽略。
     """
     if not isinstance(conn, sqlite3.Connection):
-        return False   # MySQL 交给驱动层 read_timeout
+        return False   # MySQL 没有进度回调，超时由 db.MYSQL_CONFIG 的 read_timeout 兜住
     deadline = time.monotonic() + SQL_TIMEOUT_SECONDS
     conn.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 5000)
     return True
@@ -111,8 +112,11 @@ def execute_sql(sql_query: str) -> dict:
                     conn.set_progress_handler(None, 0)
     except Exception as e:
         msg = str(e)
-        if 'interrupted' in msg.lower():
-            msg = f'查询超过 {SQL_TIMEOUT_SECONDS:.0f} 秒已中止，请缩小范围（加时间、门店条件或 LIMIT）'
+        low = msg.lower()
+        # SQLite 走进度回调，MySQL 走驱动 read_timeout，两种都要翻成人话
+        if 'interrupted' in low or 'timed out' in low or 'lost connection' in low:
+            msg = (f'查询超过 {SQL_TIMEOUT_SECONDS:.0f} 秒已中止，'
+                   '请缩小范围（加时间、门店条件或 LIMIT）')
         return {'success': False, 'data': [], 'columns': [], 'row_count': 0,
                 'total_rows': 0, 'truncated': False, 'message': msg}
 

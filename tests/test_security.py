@@ -5,6 +5,7 @@
 """
 import sqlite3
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -206,3 +207,37 @@ class TestApiAuth:
         auth.logout(ok.json()['data']['token'])
         api._login_fails.clear()
         api._login_probe.clear()
+
+
+# ---------------- 审计留痕 ----------------
+
+class TestExecuteAudit:
+    """「先确认 SQL」走 /api/preview → /api/execute，执行这一步必须留痕。"""
+
+    def test_confirm_mode_execute_is_logged(self, client):
+        token = auth.login('admin', 'admin123')['token']
+        headers = {'Authorization': f'Bearer {token}'}
+        question = f'留痕测试-{time.time_ns()}'
+        try:
+            r = client.post('/api/execute',
+                            json={'question': question,
+                                  'sql': 'SELECT COUNT(*) AS n FROM orders'},
+                            headers=headers)
+            assert r.status_code == 200
+            assert r.json()['data']['success'] is True
+
+            c = sqlite3.connect(HISTORY_DB)
+            row = c.execute('SELECT username, rows, success FROM history WHERE question=?',
+                            (question,)).fetchone()
+            c.execute('DELETE FROM history WHERE question=?', (question,))
+            c.commit()
+            c.close()
+        finally:
+            auth.logout(token)
+
+        assert row is not None, '确认模式执行后 history 里应有记录'
+        assert row[0] == 'admin' and row[2] == 1
+
+    def test_execute_requires_login(self, client):
+        r = client.post('/api/execute', json={'sql': 'SELECT 1'})
+        assert r.status_code == 401

@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     deepseek_model: str = Field(default='deepseek-chat')
     llm_temperature: float = Field(default=0.0, ge=0.0, le=2.0)
     max_sql_retries: int = Field(default=3, ge=0, le=10)
+    sql_timeout_seconds: float = Field(default=8.0, ge=1.0, le=120.0,
+                                      description='单条 SQL 执行上限（秒），SQLite 用进度回调、MySQL 用 read_timeout')
 
     # 服务
     api_host: str = Field(default='127.0.0.1')
