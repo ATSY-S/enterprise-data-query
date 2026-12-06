@@ -2,6 +2,8 @@
 # Python 3.10+（开发用 3.12）
 openai>=1.0
 python-dotenv>=1.0
+# 可选：DB_TYPE=mysql 时才需要，SQLite 模式不依赖
+pymysql>=1.1
 pydantic-settings>=2.0
 fastapi>=0.100
 uvicorn>=0.20

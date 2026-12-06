@@ -2,13 +2,14 @@
 
 把 8 张业务表从 SQLite 迁到 MySQL，保留数据。
 运行前需：
-1. MySQL 服务已启动、root/123456 可连（本项目已配置）
-2. pip install pymysql
+1. MySQL 服务已启动，且 .env 中的 MYSQL_USER/MYSQL_PASSWORD 可连接
+2. pip install pymysql（已写入 requirements.txt）
 3. 在 .env 中配置 DB_TYPE=mysql 及 MySQL 连接参数
 
 用法：
-    python backend/migrate_to_mysql.py           # 迁移全部表
-    python backend/migrate_to_mysql.py --check   # 只检查连接与表结构
+    python backend/migrate_to_mysql.py             # 迁移全部表
+    python backend/migrate_to_mysql.py --dry-run   # 只统计源库行数，不连 MySQL
+    python backend/migrate_to_mysql.py --check     # 只检查连接与建库
 """
 import argparse
 import sqlite3
@@ -89,6 +90,26 @@ def check() -> bool:
         return False
 
 
+def dry_run() -> None:
+    """只读源库，报告各表行数与目标库配置，不写入 MySQL。"""
+    src = sqlite3.connect(DATABASE_PATH)
+    print(f'源库：{DATABASE_PATH}')
+    print(f'目标：MySQL {MYSQL["host"]}:{MYSQL["port"]}/{DATABASE}')
+    total = 0
+    try:
+        for table in TABLES:
+            try:
+                n = src.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0]
+            except sqlite3.OperationalError:
+                print(f'  {table:<12} 源库无此表，迁移时会跳过')
+                continue
+            total += n
+            print(f'  {table:<12} {n:>7} 行  →  {len(DDL[table].splitlines())} 行 DDL')
+    finally:
+        src.close()
+    print(f'\n合计 {total} 行；未连接 MySQL，未写入任何数据。加 --check 可先验证连接。')
+
+
 def migrate():
     if not check():
         return
@@ -121,9 +142,12 @@ def migrate():
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
-    ap.add_argument('--check', action='store_true', help='只检查连接')
+    ap.add_argument('--check', action='store_true', help='只检查连接与建库')
+    ap.add_argument('--dry-run', action='store_true', help='只统计源库行数，不连 MySQL')
     args = ap.parse_args()
-    if args.check:
+    if args.dry_run:
+        dry_run()
+    elif args.check:
         check()
     else:
         migrate()

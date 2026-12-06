@@ -59,7 +59,7 @@ backend/   后端：config(类型安全配置)/exceptions(异常体系)/dependen
 data/      SQLite 业务库与历史库
 eval/      随机出题、标准答案评测与 A/B 消融
 frontend/  Vue 3 前端（ECharts 交互图表、登录、数据导入）
-tests/     59 个测试（只读守卫、错误分类、语义层、库完整性、鉴权、会话过期与限流）
+tests/     67 个测试（只读守卫、错误分类、语义层、库完整性、鉴权、会话过期、限流、图表构造）
 docs/      改动说明与评估文档
 output/    运行产物（交付前可清空）
 ```

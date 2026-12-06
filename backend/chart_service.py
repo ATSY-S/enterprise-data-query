@@ -11,6 +11,10 @@ import pandas as pd
 
 from labels import label_of
 
+# 日期/月份类标签：折线图需要按时间轴排序，否则趋势会画成锯齿
+DATE_LIKE = re.compile(r'^\d{4}([-/]\d{1,2}){0,2}$')
+MAX_CHART_ROWS = 200
+
 
 def _label_key(col: str) -> str:
     """字段名统一中文（映射表在 labels.py，与表格共用）。"""
@@ -29,6 +33,27 @@ def _fmt(v):
     return v
 
 
+def _split_columns(df: pd.DataFrame, columns: list) -> tuple:
+    """拆出「标签列」与「数值列」。
+
+    模型输出的列序不固定：`SELECT 地区, SUM(...)` 和 `SELECT SUM(...), 地区`
+    都常见。之前固定把第一列当标签，指标在前时会误判成“没有数值列”而不出图。
+    """
+    numeric = [c for c in columns if pd.api.types.is_numeric_dtype(df[c])]
+    others = [c for c in columns if c not in numeric]
+    label_col = others[0] if others else None
+    return label_col, numeric
+
+
+def _detect_type(hint: str) -> str:
+    h = (hint or '').lower()
+    if '饼' in hint or '占比' in h or 'pie' in h:
+        return 'pie'
+    if '折线' in hint or '趋势' in h or '变化' in h or 'line' in h:
+        return 'line'
+    return 'bar'
+
+
 def build_chart(rows: list, columns: list, title: str = '查询结果', hint: str = '') -> dict:
     """根据查询结果构造图表数据。数据行数过多时截断，避免前端卡死。"""
     if not rows or not columns:
@@ -38,28 +63,41 @@ def build_chart(rows: list, columns: list, title: str = '查询结果', hint: st
     if df.empty:
         return {'available': False, 'reason': '没有可绘图的数据'}
 
-    label_col = columns[0]
-    numeric_cols = [c for c in columns[1:] if pd.api.types.is_numeric_dtype(df[c])]
-    if not numeric_cols:
-        numeric_cols = [c for c in columns if c != label_col and pd.api.types.is_numeric_dtype(df[c])]
+    label_col, numeric_cols = _split_columns(df, columns)
     if not numeric_cols:
         return {'available': False, 'reason': '结果中没有数值列，无法绘图'}
 
-    if len(df) > 200:
-        df = df.head(200)
+    if len(df) == 1:
+        # 单行结果（如“总销售额是多少”）画不出有意义的坐标，交给指标卡
+        return {'available': False,
+                'reason': '单值结果，用指标卡展示更合适',
+                'kpi': {_label_key(c): _fmt(df.iloc[0][c]) for c in numeric_cols[:3]}}
 
-    labels = [str(_fmt(v)) if _fmt(v) is not None else '' for v in df[label_col]]
-    series = [{'name': _label_key(c), 'data': [_fmt(v) for v in df[c]]} for c in numeric_cols[:3]]
+    if label_col is None:
+        # 全是数值列：拿第一列当标签（多为 id/序号），其余作系列
+        label_col = columns[0]
+        numeric_cols = [c for c in numeric_cols if c != label_col]
+    if not numeric_cols:
+        return {'available': False, 'reason': '结果中没有数值列，无法绘图'}
 
-    chart_type = 'bar'
-    if hint:
-        h = hint.lower()
-        if '饼' in hint or '占比' in h or 'pie' in h:
-            chart_type = 'pie'
-        elif '折线' in hint or '趋势' in h or '变化' in h or 'line' in h:
-            chart_type = 'line'
-        elif '柱状' in hint or '条形' in h or 'bar' in h:
-            chart_type = 'bar'
+    chart_type = _detect_type(hint)
+
+    # 折线图：时间类标签按时间排序，否则趋势图会乱序
+    if chart_type == 'line':
+        labels_raw = [str(_fmt(v)) if _fmt(v) is not None else '' for v in df[label_col]]
+        if labels_raw and all(DATE_LIKE.match(x) for x in labels_raw):
+            df = df.assign(_sort_key=labels_raw).sort_values('_sort_key').drop(columns='_sort_key')
+
+    total = len(df)
+    if total > MAX_CHART_ROWS:
+        df = df.head(MAX_CHART_ROWS)
+
+    labels = []
+    for v in df[label_col]:
+        f = _fmt(v)
+        labels.append(str(f) if f is not None else '')
+    series = [{'name': _label_key(c), 'data': [_fmt(v) for v in df[c]]}
+              for c in numeric_cols[:3]]
 
     return {
         'available': True,
@@ -69,7 +107,7 @@ def build_chart(rows: list, columns: list, title: str = '查询结果', hint: st
         'series': series,
         'x_name': _label_key(label_col),
         'y_name': _label_key(numeric_cols[0]),
-        'total': len(df),
+        'total': total,
     }
 
 
