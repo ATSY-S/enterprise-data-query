@@ -37,8 +37,23 @@ class Settings(BaseSettings):
     api_port: int = Field(default=8600, ge=1024, le=65535)
     cors_origins: str = Field(default='*', description='逗号分隔的允许来源')
 
+    # 数据库：sqlite（默认）或 mysql
+    db_type: str = Field(default='sqlite', description='业务库类型 sqlite/mysql')
+    mysql_host: str = Field(default='127.0.0.1')
+    mysql_port: int = Field(default=3306, ge=1, le=65535)
+    mysql_user: str = Field(default='root')
+    mysql_password: str = Field(default='')
+    mysql_database: str = Field(default='enterprise_query')
+
     # 日志
     log_level: str = Field(default='INFO')
+
+    @field_validator('db_type')
+    @classmethod
+    def validate_db_type(cls, v: str) -> str:
+        if v.lower() not in {'sqlite', 'mysql'}:
+            raise ValueError(f'db_type 必须是 sqlite 或 mysql，收到 {v}')
+        return v.lower()
 
     @field_validator('app_env')
     @classmethod

@@ -11,25 +11,30 @@ from datetime import datetime
 
 import pandas as pd
 
-from config import DATABASE_PATH, HISTORY_DB
+from config import DATABASE_PATH, HISTORY_DB, settings
+import db
 
 ALLOWED_TABLES = {'orders', 'order_items', 'customers', 'products', 'stores', 'activities', 'coupons'}
 AUTO_COLUMNS = {'id', 'order_no'}
 
 
 def _conn():
+    """兼容旧调用：返回业务库连接（调用方负责 close）。"""
+    if db.is_mysql():
+        import pymysql
+        from config import settings
+        return pymysql.connect(host=settings.mysql_host, port=settings.mysql_port,
+                               user=settings.mysql_user, password=settings.mysql_password,
+                               database=settings.mysql_database, charset='utf8mb4')
     return sqlite3.connect(DATABASE_PATH)
 
 
 def table_info() -> list:
-    """概览页数据源区块用：列出各表规模。"""
-    c = _conn()
+    """概览页数据源区块用：列出各表规模（兼容双数据库）。"""
     out = []
-    for (name,) in c.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").fetchall():
-        n = c.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0]
-        cols = [r[1] for r in c.execute(f'PRAGMA table_info("{name}")').fetchall()]
-        out.append({'name': name, 'rows': n, 'columns': len(cols)})
-    c.close()
+    for name in db.list_tables():
+        info = db.table_info(name)
+        out.append({'name': name, 'rows': info['rows'], 'columns': len(info['columns'])})
     return out
 
 
@@ -64,16 +69,12 @@ def parse_upload(filename: str, content: bytes) -> dict:
 
 
 def validate_target(table: str, columns: list) -> dict:
-    """校验目标表是否合法、字段是否匹配。"""
+    """校验目标表是否合法、字段是否匹配（兼容双数据库）。"""
     if table not in ALLOWED_TABLES:
         return {'success': False, 'message': f'表 {table} 不在允许导入的白名单中'}
-    c = _conn()
-    exists = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
-    if not exists:
-        c.close()
+    if table not in db.list_tables():
         return {'success': False, 'message': f'目标表 {table} 不存在'}
-    db_cols = [r[1] for r in c.execute(f'PRAGMA table_info("{table}")').fetchall()]
-    c.close()
+    db_cols = db.table_info(table)['columns']
     unknown = [c for c in columns if c not in db_cols and c not in AUTO_COLUMNS]
     if unknown:
         return {'success': False, 'message': f'字段 {unknown} 在目标表中不存在'}
@@ -89,22 +90,20 @@ def import_rows(df: pd.DataFrame, table: str, columns: list) -> dict:
     if not check['success']:
         return check
     usable = check['columns']
-    c = _conn()
-    before = c.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
-    placeholders = ','.join('?' for _ in usable)
-    sql = f'INSERT INTO "{table}" ({",".join(chr(34)+x+chr(34) for x in usable)}) VALUES ({placeholders})'
+    before = db.fetchone(f'SELECT COUNT(*) FROM `{table}`')[0]
+    placeholders = ','.join(['%s' if db.is_mysql() else '?'] * len(usable))
+    quoted = [f'`{x}`' for x in usable]
+    sql = f'INSERT INTO `{table}` ({",".join(quoted)}) VALUES ({placeholders})'
     try:
+        rows = []
         for _, row in df.iterrows():
             vals = [None if pd.isna(row[col]) else (row[col].item() if hasattr(row[col], 'item') else row[col])
                     for col in usable]
-            c.execute(sql, vals)
-        c.commit()
+            rows.append(tuple(vals))
+        db.executemany(sql, rows)
     except Exception as e:
-        c.rollback()
-        c.close()
         return {'success': False, 'message': f'写入失败：{e}'}
-    after = c.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
-    c.close()
+    after = db.fetchone(f'SELECT COUNT(*) FROM `{table}`')[0]
     _log_import(table, len(df), after - before)
     # 数据变更后必须清缓存，否则用户查到旧结果
     from cache_service import invalidate

@@ -1,8 +1,7 @@
 """统计与语义层展示服务：从数据库/语义定义生成概览页所需数据。"""
-import sqlite3
 from typing import Any
 
-from config import DATABASE_PATH
+import db
 from semantic import DIMENSIONS, METRICS, TERMS
 
 TRACKED_TABLES = ('orders', 'order_items', 'customers', 'products',
@@ -11,16 +10,17 @@ TRACKED_TABLES = ('orders', 'order_items', 'customers', 'products',
 
 def overview() -> dict[str, Any]:
     """业务库实时统计，避免前端写死数字。"""
-    conn = sqlite3.connect(DATABASE_PATH)
-    try:
-        counts = {t: conn.execute(f'SELECT COUNT(*) FROM {t}').fetchone()[0]
-                  for t in TRACKED_TABLES}
-        date_range = conn.execute(
-            'SELECT MIN(order_date), MAX(order_date) FROM orders'
-        ).fetchone()
-    finally:
-        conn.close()
-    return {**counts, 'date_start': date_range[0], 'date_end': date_range[1]}
+    counts = {t: db.fetchone(f'SELECT COUNT(*) FROM `{t}`')[0] for t in TRACKED_TABLES}
+    date_range = db.fetchone('SELECT MIN(order_date), MAX(order_date) FROM orders')
+    result = {**counts, 'date_start': date_range[0], 'date_end': date_range[1]}
+    result['db_label'] = db.db_label()
+    return result
+
+
+def data_range() -> tuple[str, str]:
+    """业务数据的实际时间范围（查空时给用户提示用）。"""
+    row = db.fetchone('SELECT MIN(order_date), MAX(order_date) FROM orders')
+    return (str(row[0] or ''), str(row[1] or ''))
 
 
 def _metric_expr(meta: dict) -> str:

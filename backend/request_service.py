@@ -10,6 +10,7 @@ from pathlib import Path
 
 from config import DATABASE_PATH, HISTORY_DB, DATA_DIR
 from import_service import ALLOWED_TABLES, import_rows, parse_upload
+import db
 
 UPLOAD_DIR = DATA_DIR / 'import_uploads'
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
@@ -44,10 +45,7 @@ def submit(applicant: str, filename: str, table_name: str, reason: str,
         return {'success': False, 'message': '请选择目标表'}
     if table_name not in ALLOWED_TABLES:
         return {'success': False, 'message': f'表 {table_name} 不在允许导入的白名单中'}
-    conn = sqlite3.connect(DATABASE_PATH)
-    exists = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table_name,)).fetchone()
-    conn.close()
-    if not exists:
+    if table_name not in db.list_tables():
         return {'success': False, 'message': f'目标表 {table_name} 不存在'}
 
     parsed = parse_upload(_safe_name(filename), content)
