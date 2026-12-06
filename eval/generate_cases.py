@@ -143,6 +143,7 @@ def case_level_orders(cur, rng):
 
 
 def case_category_sales(cur, rng):
+    # 品类维度用明细金额合计：订单级折扣无法按单品分摊，语义层口径与此一致
     sql = """SELECT p.category, ROUND(SUM(oi.subtotal),2) AS v FROM order_items oi
              JOIN products p ON oi.product_id=p.id JOIN orders o ON oi.order_id=o.id
              WHERE o.status='已完成' GROUP BY p.category ORDER BY v DESC"""
@@ -161,8 +162,10 @@ def case_top_store(cur, rng):
 
 def case_top_product(cur, rng):
     n = rng.choice([3, 5, 10])
+    # 与语义层一致：销量只统计已完成订单，取消/退款不计入
     sql = """SELECT p.product_name, SUM(oi.quantity) AS q FROM order_items oi
-             JOIN products p ON oi.product_id=p.id GROUP BY p.product_name
+             JOIN products p ON oi.product_id=p.id JOIN orders o ON oi.order_id=o.id
+             WHERE o.status='已完成' GROUP BY p.product_name
              ORDER BY q DESC LIMIT ?"""
     expected = [list(r) for r in cur.execute(sql, (n,)).fetchall()]
     return make(f'销量最高的{n}个商品是哪些？', sql, expected, [n])
@@ -180,9 +183,10 @@ def case_top_activity(cur, rng):
 
 def case_avg_order(cur, rng):
     level = rng.choice(LEVELS)
+    # 客单价的分子分母必须同一批订单，按语义层默认口径只算已完成
     sql = """SELECT ROUND(AVG(o.actual_amount),2) FROM orders o
              JOIN customers c ON o.customer_id=c.id
-             WHERE c.member_level=?"""
+             WHERE c.member_level=? AND o.status='已完成'"""
     expected = val(cur, sql, (level,))
     return make(f'{level}会员的平均客单价是多少？', sql, expected, [level])
 

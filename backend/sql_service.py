@@ -84,7 +84,7 @@ def generate_and_execute(
     """完整闭环：生成 → 执行 → 分类重试。
 
     enable_retry=False 用于纠错消融实验（关掉自动修正）；
-    prune_schema 默认关闭——实测裁剪会掉正确率（100%→86.7%），
+    prune_schema 默认关闭——裁剪只省 19% 提示词，却可能带错表、漏必需表，
     仅作为可开关的实验特性保留；use_cache 默认开启。
     """
     t0 = time.time()

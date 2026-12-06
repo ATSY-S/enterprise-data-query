@@ -4,26 +4,38 @@
 """
 import json
 
+import db
+
+# 口径约定：除预算、核销率等与订单状态无关的指标外，金额类与订单数类指标
+# 默认只统计 status='已完成' 的订单（取消/退款不计入经营结果）。
+# filter 会被渲染进提示词，保证「标准答案、语义层、模型生成的 SQL」三者一致。
+DONE = "orders.status = '已完成'"
+
 METRICS = {
     "销售额": {
         "field": "orders.actual_amount",
         "agg": "SUM",
-        "desc": "订单实付金额之和（已扣折扣），单位元。注意不要用 total_amount",
+        "filter": DONE,
+        "desc": ("订单实付金额之和（已扣折扣），单位元。默认只统计已完成订单，"
+                 "不要用 total_amount；用户明确要求包含取消/退款时才去掉状态过滤"),
     },
     "订单量": {
         "field": "orders.id",
         "agg": "COUNT",
-        "desc": "订单笔数，通常只统计 status='已完成' 的订单",
+        "filter": DONE,
+        "desc": "已完成订单的笔数；若用户要求按状态分布则不要加过滤",
     },
     "销量": {
         "field": "order_items.quantity",
         "agg": "SUM",
-        "desc": "售出商品件数，需通过 order_items 表统计",
+        "filter": DONE,
+        "desc": "售出商品件数，需 JOIN orders 表并过滤已完成订单",
     },
     "客单价": {
         "field": "orders.actual_amount",
         "agg": "AVG",
-        "desc": "平均每笔订单实付金额",
+        "filter": DONE,
+        "desc": "已完成订单的平均实付金额，等于 销售额 / 订单量；分子分母必须是同一批订单",
     },
     "核销率": {
         "formula": "SUM(CASE WHEN coupons.status='已核销' THEN 1 ELSE 0 END)*1.0/COUNT(coupons.id)",
@@ -36,11 +48,20 @@ METRICS = {
     },
     "毛利": {
         "formula": "SUM(order_items.subtotal - products.cost_price*order_items.quantity)",
-        "desc": "销售额减成本，需 JOIN products 表",
+        "filter": DONE,
+        "desc": "销售额减成本，需 JOIN products 与 orders 表",
+    },
+    "品类销售额": {
+        "formula": "SUM(order_items.subtotal)",
+        "filter": DONE,
+        "desc": ("按品类拆分销售额时用明细金额合计。订单级折扣无法分摊到单品，"
+                 "所以各品类合计会略高于全公司实付销售额；不要用 orders.actual_amount "
+                 "连明细，否则一笔订单会被多条明细重复累加（fan-out）"),
     },
     "折扣金额": {
         "field": "orders.discount_amount",
         "agg": "SUM",
+        "filter": DONE,
         "desc": "订单优惠总额",
     },
 }
@@ -128,8 +149,19 @@ def _select_tables(question: str) -> list[str]:
 
 
 def _build_schema(tables: list[str]) -> str:
+    # 方言提示必须跟着实际后端走：切到 MySQL 后模型仍写 strftime/date('now') 会直接报错
+    mysql = db.is_mysql()
+    if mysql:
+        dialect = ("方言约定：日期用 DATE_FORMAT(col,'%Y-%m') / YEAR(col) / CURDATE()，"
+                   "不要用 SQLite 的 strftime、date('now')；标识符如需引用用反引号。")
+        backend = 'MySQL 8.0'
+    else:
+        dialect = ("方言约定：日期用 strftime('%Y-%m', col) / substr(col,1,7) / date('now')，"
+                   "不要用 MySQL 的 DATE_FORMAT、CURDATE()。")
+        backend = 'SQLite'
     lines = [
-        f"数据库为 SQLite，当前问题相关表 {len(tables)} 张。只允许 SELECT，禁止任何 DML/DDL。",
+        f"数据库为 {backend}，当前问题相关表 {len(tables)} 张。只允许 SELECT，禁止任何 DML/DDL。",
+        dialect,
         "",
         "表结构：",
     ]
@@ -142,6 +174,8 @@ def _build_schema(tables: list[str]) -> str:
     lines.extend(["", "业务指标口径（用户提到这些词时严格按此计算）："])
     for name, meta in METRICS.items():
         expr = meta.get('formula') or f"{meta['agg']}({meta['field']})"
+        if meta.get('filter'):
+            expr = f"{expr}，筛选条件 {meta['filter']}"
         lines.append(f"- {name}：{expr}。{meta['desc']}")
     lines.append("")
     lines.append("业务维度与术语：")
