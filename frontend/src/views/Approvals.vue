@@ -28,7 +28,7 @@
 
     <div class="card">
       <div class="card-title"><span class="bar"></span>已处理记录</div>
-      <el-table :data="processed" size="small" stripe>
+      <el-table :data="processed" size="small" stripe empty-text="暂无已处理记录">
         <el-table-column prop="id" label="编号" width="70" />
         <el-table-column prop="applicant" label="申请人" width="100" />
         <el-table-column prop="filename" label="文件名" min-width="160" />
@@ -42,7 +42,6 @@
           <el-button v-if="row.status==='approved'" size="small" type="primary" :loading="importing===row.id" @click="doImport(row.id)">执行导入</el-button>
         </template></el-table-column>
       </el-table>
-      <div v-if="!processed.length" class="empty">暂无已处理记录。</div>
     </div>
   </div>
 </template>

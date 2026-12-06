@@ -15,9 +15,9 @@
         <div class="body">
           <div>{{ m.content }}</div>
           <template v-if="m.role==='ai' && m.result">
-            <div class="meta">
+            <div class="meta" v-if="!m.result.pending">
               <span>SQL {{ m.result.success ? '执行成功' : '执行失败' }}</span>
-              <span>耗时 {{ m.result.elapsed }}s</span>
+              <span v-if="m.result.elapsed != null">耗时 {{ m.result.elapsed }}s</span>
               <span>自动重试 {{ m.result.retries }} 次</span>
               <span>{{ m.result.row_count }} 行结果</span>
             </div>
@@ -26,13 +26,24 @@
               <el-button type="primary" size="small" :loading="m.executing" @click="confirmExecute(m)">确认执行这条 SQL</el-button>
               <el-button size="small" @click="m.result = null">取消</el-button>
             </div>
-            <table v-if="m.result.data?.length" class="data">
+            <!-- 单值结果（如“2025 年 1 月销售额是多少”）画不出图，用指标卡承接 -->
+            <div v-if="!m.result.chart?.available && m.result.chart?.kpi" class="kpi-row">
+              <div v-for="(v,k) in m.result.chart.kpi" :key="k" class="kpi-card">
+                <div class="kpi-label">{{ m.result.column_labels?.[k] || k }}</div>
+                <div class="kpi-value">{{ fmt(v) }}</div>
+              </div>
+            </div>
+            <!-- 已用指标卡承接的单值结果不再重复展示表格；空结果也不留空表格 -->
+            <table v-if="m.result.data?.length && !m.result.emptyResult && !(!m.result.chart?.available && m.result.chart?.kpi)" class="data">
               <thead><tr><th v-for="c in m.result.columns" :key="c">{{ m.result.column_labels?.[c] || c }}</th></tr></thead>
               <tbody><tr v-for="(row,ri) in m.result.data.slice(0,20)" :key="ri">
                 <td v-for="c in m.result.columns" :key="c">{{ row[c] }}</td>
               </tr></tbody>
             </table>
             <div v-if="m.result.row_count>20" style="font-size:11px;color:#9ca3af;margin-top:6px">仅展示前 20 行</div>
+            <div v-if="m.result.truncated" class="truncate-tip">
+              结果超过单次返回上限，已截断为前 {{ m.result.row_count }} 行（共 {{ m.result.total_rows }} 行）。请加时间或维度条件缩小范围。
+            </div>
             <ChartView v-if="m.result.chart?.available" :chart="m.result.chart" />
             <el-button v-if="m.result.export_path" size="small" style="margin-top:8px" @click="download(m.result.export_path)">下载 Excel</el-button>
           </template>
@@ -58,6 +69,15 @@ const box = ref(null)
 const confirmMode = ref(false)
 const quickQuestions = ['各品类的销售额分别是多少？','核销率最高的3个活动是哪几个？','2025年月度销售额趋势，画折线图']
 
+// 空结果有两种：0 行，以及聚合查询返回一行全 NULL（如“最近 30 天客单价”）。
+// 后者行数是 1，只看 row_count 会误报“查询完成”。
+function isEmptyResult(d) {
+  if (!d?.success) return false
+  const rows = d.data || []
+  if (!d.row_count) return true
+  return rows.length > 0 && rows.every(row => Object.values(row).every(v => v === null || v === ''))
+}
+
 async function send(preset) {
   const q = (preset || input.value).trim()
   if (!q || loading.value) return
@@ -76,13 +96,14 @@ async function send(preset) {
     } else {
       const r = await axios.post('/api/query', { question:q, want_chart:true }, { headers: authHeader() })
       const d = r.data?.data ?? r.data
-      const empty = d.success && !d.row_count
+      const empty = isEmptyResult(d)
+      d.emptyResult = empty
       messages.value.push({ role:'ai', content: d.success
         ? (empty ? (d.message || '查询完成，没有匹配的数据。') : '已查询完成，结果如下：')
         : (d.advice || '查询失败：'+d.message), result:d })
     }
   } catch (e) {
-    messages.value.push({ role:'ai', content:'请求失败：'+e.message })
+    messages.value.push({ role:'ai', content:'请求失败：'+(e.message || '') })
   } finally {
     loading.value = false
     await nextTick()
@@ -95,14 +116,25 @@ async function confirmExecute(msg) {
   try {
     const r = await axios.post('/api/execute', { question:msg.result.question, sql:msg.result.sql, want_chart:true }, { headers: authHeader() })
     const d = r.data?.data ?? r.data
+    d.emptyResult = isEmptyResult(d)
     msg.result = d
-    msg.content = d.success ? '已按确认的 SQL 执行完成：' : ('执行失败：' + (d.advice || d.message))
+    msg.content = d.success
+      ? (d.emptyResult ? (d.message || '执行完成，没有匹配的数据。') : '已按确认的 SQL 执行完成：')
+      : ('执行失败：' + (d.advice || d.message))
   } catch (e) {
     msg.content = '执行请求失败：' + e.message
   } finally {
     msg.executing = false
   }
 }
+function fmt(v) {
+  // 指标卡用千分位：1064843.54 → 1,064,843.54
+  if (typeof v === 'number' && Number.isFinite(v)) {
+    return v.toLocaleString('zh-CN', { maximumFractionDigits: 2 })
+  }
+  return v
+}
+
 // 下载走 axios 带 Authorization 头：/api/file 已要求登录，
 // 直接 window.open 拿不到 token，会被 401 拦住。
 async function download(p) {
@@ -123,3 +155,11 @@ async function download(p) {
   }
 }
 </script>
+
+<style scoped>
+.kpi-row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+.kpi-card { min-width: 168px; padding: 14px 18px; border: 1px solid var(--border); border-radius: 10px; background: linear-gradient(180deg, #f8fbff, #fff); }
+.kpi-label { font-size: 12px; color: var(--muted); }
+.kpi-value { font-size: 26px; font-weight: 600; color: var(--brand-dark); margin-top: 6px; letter-spacing: .5px; }
+.truncate-tip { margin-top: 6px; padding: 6px 10px; font-size: 12px; color: #92400e; background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; }
+</style>

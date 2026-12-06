@@ -14,6 +14,8 @@ from labels import label_of
 # 日期/月份类标签：折线图需要按时间轴排序，否则趋势会画成锯齿
 DATE_LIKE = re.compile(r'^\d{4}([-/]\d{1,2}){0,2}$')
 MAX_CHART_ROWS = 200
+# 柱状/饼图的类别上限：超过这个数量，标签会糊成一片
+MAX_CATEGORIES = 50
 
 
 def _label_key(col: str) -> str:
@@ -82,11 +84,22 @@ def build_chart(rows: list, columns: list, title: str = '查询结果', hint: st
 
     chart_type = _detect_type(hint)
 
+    # 明细类结果（订单号、客户名逐行排列）标签几乎不重复，画出来是一排针，
+    # 既看不清也没有信息量。维度基数超过 50 时柱状图同样不可读，
+    # 这类结果只留表格，提示用户先做汇总。
+    labels_raw = [str(_fmt(v)) if _fmt(v) is not None else '' for v in df[label_col]]
+    is_time_axis = bool(labels_raw) and all(DATE_LIKE.match(x) for x in labels_raw)
+    unique = df[label_col].nunique(dropna=True)
+    if unique > MAX_CATEGORIES and not is_time_axis:
+        detail = unique >= len(df) * 0.8 or len(df) > MAX_CHART_ROWS
+        tip = (f'明细数据（{len(df)} 行，标签几乎不重复），逐行画图不可读'
+               if detail else f'维度过多（{unique} 个不同取值），柱状图无法辨认')
+        return {'available': False,
+                'reason': tip + '；建议按地区、品类或月份汇总后再看'}
+
     # 折线图：时间类标签按时间排序，否则趋势图会乱序
-    if chart_type == 'line':
-        labels_raw = [str(_fmt(v)) if _fmt(v) is not None else '' for v in df[label_col]]
-        if labels_raw and all(DATE_LIKE.match(x) for x in labels_raw):
-            df = df.assign(_sort_key=labels_raw).sort_values('_sort_key').drop(columns='_sort_key')
+    if chart_type == 'line' and is_time_axis:
+        df = df.assign(_sort_key=labels_raw).sort_values('_sort_key').drop(columns='_sort_key')
 
     total = len(df)
     if total > MAX_CHART_ROWS:

@@ -9,16 +9,11 @@ from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
-import matplotlib
-matplotlib.use('Agg')
-import matplotlib.pyplot as plt
 
-from config import CHARTS_DIR, DATABASE_PATH, HISTORY_DB, REPORTS_DIR
+from config import DATABASE_PATH, HISTORY_DB, REPORTS_DIR
+from labels import label_of
 import config
 import db
-
-plt.rcParams['font.sans-serif'] = ['SimHei', 'Microsoft YaHei', 'DejaVu Sans']
-plt.rcParams['axes.unicode_minus'] = False
 
 FORBIDDEN = re.compile(r'\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|ATTACH|DETACH)\b', re.I)
 # REPLACE 既是写语句（REPLACE INTO）又是字符串函数 replace()，只拦前者
@@ -155,54 +150,28 @@ def get_statistics(data_json: str) -> dict:
         return {'success': False, 'data': {}, 'message': str(e)}
 
 
-def generate_chart(data_json: str, chart_type: str = 'bar', title: str = '数据分析图表') -> dict:
-    try:
-        df = pd.DataFrame(json.loads(data_json))
-        if df.empty:
-            return {'success': False, 'message': '没有可绘图的数据'}
-        label_col = df.columns[0]
-        value_cols = [c for c in df.columns if pd.api.types.is_numeric_dtype(df[c])]
-        if not value_cols:
-            return {'success': False, 'message': '没有数值列可绘图'}
-        value_col = value_cols[0]
-        fig, ax = plt.subplots(figsize=(9, 5))
-        if chart_type == 'pie':
-            ax.pie(df[value_col], labels=df[label_col].astype(str), autopct='%1.1f%%', startangle=90)
-        elif chart_type == 'line':
-            ax.plot(df[label_col].astype(str), df[value_col], marker='o')
-            ax.tick_params(axis='x', rotation=30)
+def _cn_columns(columns) -> list:
+    """导出表头用中文，与界面表格一致；重名时追加序号，避免两列同名。"""
+    seen, out = {}, []
+    for c in columns:
+        name = label_of(c)
+        if name in seen:
+            seen[name] += 1
+            name = f'{name}({seen[name]})'
         else:
-            ax.bar(df[label_col].astype(str), df[value_col])
-            ax.tick_params(axis='x', rotation=30)
-        ax.set_title(title)
-        fig.tight_layout()
-        name = f'chart_{datetime.now():%Y%m%d_%H%M%S_%f}.png'
-        path = CHARTS_DIR / name
-        fig.savefig(path, dpi=120)
-        plt.close(fig)
-        return {'success': True, 'path': str(path), 'message': '图表已生成'}
-    except Exception as e:
-        return {'success': False, 'message': str(e)}
+            seen[name] = 1
+        out.append(name)
+    return out
 
 
 def export_to_excel(data_json: str, filename: str = None) -> dict:
     try:
         df = pd.DataFrame(json.loads(data_json))
+        df.columns = _cn_columns(list(df.columns))
         name = filename or f'result_{datetime.now():%Y%m%d_%H%M%S}.xlsx'
         path = REPORTS_DIR / name
         df.to_excel(path, index=False)
         return {'success': True, 'path': str(path), 'message': 'Excel 已导出'}
-    except Exception as e:
-        return {'success': False, 'message': str(e)}
-
-
-def export_to_csv(data_json: str, filename: str = None) -> dict:
-    try:
-        df = pd.DataFrame(json.loads(data_json))
-        name = filename or f'result_{datetime.now():%Y%m%d_%H%M%S}.csv'
-        path = REPORTS_DIR / name
-        df.to_csv(path, index=False, encoding='utf-8-sig')
-        return {'success': True, 'path': str(path), 'message': 'CSV 已导出'}
     except Exception as e:
         return {'success': False, 'message': str(e)}
 

@@ -3,7 +3,7 @@
     <div class="card">
       <div class="card-title"><span class="bar"></span>最近查询</div>
       <el-button size="small" style="float:right;margin-top:-30px" @click="load">刷新</el-button>
-      <el-table :data="rows" size="small" stripe>
+      <el-table v-if="rows.length" :data="rows" size="small" stripe>
         <el-table-column prop="ts" label="时间" width="180" />
         <el-table-column prop="question" label="问题" min-width="240" />
         <el-table-column prop="sql" label="生成的 SQL" min-width="320" show-overflow-tooltip />
@@ -14,7 +14,7 @@
         <el-table-column prop="elapsed" label="耗时(s)" width="80" />
         <el-table-column prop="username" label="用户" width="100" />
       </el-table>
-      <div v-if="!rows.length" class="empty">暂无查询记录，先去「智能查询」问一句吧。</div>
+      <div v-else class="empty">暂无查询记录，先去「智能查询」问一句吧。</div>
     </div>
   </div>
 </template>

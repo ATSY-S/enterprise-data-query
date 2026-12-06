@@ -23,7 +23,7 @@
 
     <div class="card">
       <div class="card-title"><span class="bar"></span>我的申请记录</div>
-      <el-table :data="rows" size="small" stripe>
+      <el-table v-if="rows.length" :data="rows" size="small" stripe>
         <el-table-column prop="id" label="编号" width="70" />
         <el-table-column prop="ts" label="提交时间" width="170" />
         <el-table-column prop="filename" label="文件名" min-width="180" />
@@ -35,7 +35,7 @@
         <el-table-column prop="reviewer" label="审批人" width="100" />
         <el-table-column prop="review_note" label="审批意见" min-width="140" show-overflow-tooltip />
       </el-table>
-      <div v-if="!rows.length" class="empty">还没有提交过申请。</div>
+      <div v-else class="empty">还没有提交过申请。</div>
     </div>
   </div>
 </template>

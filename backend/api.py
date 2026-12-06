@@ -195,6 +195,7 @@ def execute(req: ExecuteRequest, user: CurrentUser) -> ApiResponse:
         'total_rows': result.get('total_rows', result['row_count']),
         'truncated': result.get('truncated', False),
         'message': result['message'], 'retries': 0, 'error_type': None,
+        'elapsed': elapsed,
         'advice': '' if result['success'] else 'SQL 执行失败，请检查后重新预览。',
     }
     if result['success'] and result['data']:

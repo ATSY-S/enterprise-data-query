@@ -66,7 +66,8 @@ def test_no_rows_or_no_numeric():
 
 
 def test_row_truncation_keeps_series_aligned():
-    rows = [{'地区': f'S{i}', '销售额': i} for i in range(MAX_CHART_ROWS + 50)]
+    # 用有限个标签，避免被判成「明细数据」（明细数据现在不出图，见下一个用例）
+    rows = [{'地区': f'S{i % 5}', '销售额': i} for i in range(MAX_CHART_ROWS + 50)]
     c = build_chart(rows, ['地区', '销售额'], '很多门店')
     assert c['available'] is True
     assert len(c['labels']) == MAX_CHART_ROWS
@@ -74,8 +75,32 @@ def test_row_truncation_keeps_series_aligned():
     assert c['total'] == MAX_CHART_ROWS + 50
 
 
+def test_detail_rows_do_not_draw_chart():
+    """订单号逐行不重复，柱状图会挤成一排针，应只留表格。"""
+    rows = [{'order_no': f'SO2025{100000+i}', 'amount': i} for i in range(200)]
+    c = build_chart(rows, ['order_no', 'amount'], '订单明细')
+    assert c['available'] is False
+    assert '明细数据' in c['reason']
+
+
+def test_time_axis_still_draws_line():
+    """按天/按月的时间轴即使标签不重复，也要能画折线。"""
+    rows = [{'月份': f'2024-{m:02d}', '销售额': m * 100} for m in range(1, 13)]
+    assert build_chart(rows, ['月份', '销售额'], '月度趋势', hint='趋势')['available'] is True
+
+
 def test_three_series_cap():
     rows = [{'地区': '华东', 'a': 1, 'b': 2, 'c': 3, 'd': 4}]
     rows.append({'地区': '华南', 'a': 2, 'b': 3, 'c': 4, 'd': 5})
     c = build_chart(rows, ['地区', 'a', 'b', 'c', 'd'], 'x')
     assert len(c['series']) == 3
+
+
+def test_aggregate_expression_labels():
+    """模型常不加别名，表头不能出现 SUM(orders.actual_amount) 这种表达式。"""
+    from labels import label_of
+    assert label_of('SUM(orders.actual_amount)') == '销售额'
+    assert label_of('ROUND(SUM(orders.actual_amount),2)') == '销售额'
+    assert label_of('AVG(orders.actual_amount)') == '客单价'
+    assert label_of('SUM(order_items.quantity)') == '销量'
+    assert label_of('COUNT(DISTINCT orders.id)') == '订单量（去重）'

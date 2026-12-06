@@ -38,6 +38,22 @@ FIELD_LABELS = {
 _SUFFIXES = [('_sum', '合计'), ('_count', '数量'), ('_avg', '平均'),
              ('_rate', '率'), ('_max', '最大'), ('_min', '最小')]
 
+# 模型常直接写 SUM(orders.actual_amount) 而不加别名，这里按指标口径还原成业务名，
+# 避免结果表头出现 "SUM(orders.actual_amount)" 这种函数表达式。
+_MEASURES = {
+    'orders.actual_amount': '销售额',
+    'order_items.quantity': '销量',
+    'order_items.subtotal': '明细销售额',
+    'orders.id': '订单量',
+    'activities.budget': '预算',
+    'orders.discount_amount': '折扣金额',
+}
+_AVG_MEASURES = {'orders.actual_amount': '客单价'}
+
+AGG_NAMES = {'sum': '合计', 'avg': '平均值', 'count': '数量', 'max': '最大值', 'min': '最小值'}
+_AGG_RE = re.compile(r'^(sum|avg|count|max|min)\s*\(\s*(?:(\w+)\.)?(\w+)\s*\)$')
+_ROUND_RE = re.compile(r'^round\s*\(\s*(.+?)\s*(?:,\s*\d+\s*)?\)$')
+
 
 def label_of(col: str) -> str:
     """把字段名转成中文显示名；未知字段原样返回，不强行翻译。"""
@@ -46,12 +62,28 @@ def label_of(col: str) -> str:
     key = col.strip().lower()
     if key in FIELD_LABELS:
         return FIELD_LABELS[key]
-    m = re.match(r'^(?:sum|avg|count|max|min)\s*\(\s*(\w+)\s*\)$', key)
+    # ROUND(SUM(x), 2) 这类外壳直接剥掉，按里面的聚合表达式取名
+    m = _ROUND_RE.match(key)
     if m:
-        inner = FIELD_LABELS.get(m.group(1), m.group(1))
-        prefix = key.split('(')[0]
-        return inner + {'sum': '合计', 'avg': '平均', 'count': '数量',
-                        'max': '最大', 'min': '最小'}.get(prefix, '')
+        return label_of(m.group(1))
+    # COUNT(DISTINCT x) 标出去重，避免和普通计数混淆
+    m = re.match(r'^count\s*\(\s*distinct\s+(?:(\w+)\.)?(\w+)\s*\)$', key)
+    if m:
+        full = f'{m.group(1)}.{m.group(2)}' if m.group(1) else m.group(2)
+        base = _MEASURES.get(full) or FIELD_LABELS.get(m.group(2), m.group(2)) + '数量'
+        return base + '（去重）'
+    m = _AGG_RE.match(key)
+    if m:
+        agg, table, col = m.group(1), m.group(2), m.group(3)
+        full = f'{table}.{col}' if table else col
+        if agg == 'avg' and full in _AVG_MEASURES:
+            return _AVG_MEASURES[full]
+        if agg in ('sum', 'count') and full in _MEASURES:
+            return _MEASURES[full]
+        inner = FIELD_LABELS.get(col, col)
+        suffix = AGG_NAMES[agg]
+        # 中文名已含该后缀（如「平均金额」+「平均」）就不重复拼接
+        return inner if inner.endswith(suffix) else inner + suffix
     for suffix, name in _SUFFIXES:
         if key.endswith(suffix):
             base = FIELD_LABELS.get(key[:-len(suffix)], key[:-len(suffix)])
