@@ -12,9 +12,11 @@ class AppError(Exception):
     code: int = 400
     message: str = '请求处理失败'
 
-    def __init__(self, message: Optional[str] = None, detail: Any = None):
+    def __init__(self, message: Optional[str] = None, detail: Any = None,
+                 headers: Optional[dict] = None):
         self.message = message or self.message
         self.detail = detail
+        self.headers = headers
         super().__init__(self.message)
 
 
@@ -34,6 +36,12 @@ class PermissionDeniedError(AppError):
     """已登录但权限不足。"""
     code = 403
     message = '没有权限执行此操作'
+
+
+class RateLimitError(AppError):
+    """请求过于频繁（登录爆破、模型调用刷量）。"""
+    code = 429
+    message = '请求过于频繁，请稍后再试'
 
 
 class NotFoundError(AppError):

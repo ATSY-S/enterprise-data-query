@@ -68,11 +68,18 @@ async function send(preset) {
     if (confirmMode.value) {
       const r = await axios.post('/api/preview', { question:q }, { headers: authHeader() })
       const d = r.data?.data ?? r.data
-      messages.value.push({ role:'ai', content:'已生成 SQL，请确认后执行：', result:{ ...d, pending:true } })
+      if (d.success === false) {
+        messages.value.push({ role:'ai', content: d.message || '模型没有生成可执行的 SQL' })
+      } else {
+        messages.value.push({ role:'ai', content:'已生成 SQL，请确认后执行：', result:{ ...d, pending:true } })
+      }
     } else {
       const r = await axios.post('/api/query', { question:q, want_chart:true }, { headers: authHeader() })
       const d = r.data?.data ?? r.data
-      messages.value.push({ role:'ai', content: d.success ? '已查询完成，结果如下：' : (d.advice || '查询失败：'+d.message), result:d })
+      const empty = d.success && !d.row_count
+      messages.value.push({ role:'ai', content: d.success
+        ? (empty ? (d.message || '查询完成，没有匹配的数据。') : '已查询完成，结果如下：')
+        : (d.advice || '查询失败：'+d.message), result:d })
     }
   } catch (e) {
     messages.value.push({ role:'ai', content:'请求失败：'+e.message })
@@ -96,6 +103,23 @@ async function confirmExecute(msg) {
     msg.executing = false
   }
 }
-const fileUrl = p => '/api/file?path=' + encodeURIComponent(p)
-function download(p) { window.open(fileUrl(p)) }
+// 下载走 axios 带 Authorization 头：/api/file 已要求登录，
+// 直接 window.open 拿不到 token，会被 401 拦住。
+async function download(p) {
+  try {
+    const r = await axios.get('/api/file', {
+      params: { path: p }, headers: authHeader(), responseType: 'blob',
+    })
+    const url = URL.createObjectURL(r.data)
+    const a = document.createElement('a')
+    a.href = url
+    const cd = r.headers['content-disposition'] || ''
+    const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd)
+    a.download = m ? decodeURIComponent(m[1]) : (p.split(/[\\/]/).pop() || 'download')
+    a.click()
+    URL.revokeObjectURL(url)
+  } catch (e) {
+    window.$message?.error?.('下载失败，请确认登录状态后重试')
+  }
+}
 </script>

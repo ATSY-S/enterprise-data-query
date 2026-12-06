@@ -10,7 +10,7 @@
 import json
 from typing import Any
 
-from fastapi import FastAPI, File, Form, Header, UploadFile
+from fastapi import FastAPI, File, Form, Header, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -22,10 +22,12 @@ import import_service
 import query_service
 import request_service
 import stats_service
+from config import settings
 from dependencies import AdminUser, CurrentUser, LoggedInUser
-from exceptions import AppError, NotFoundError
+from exceptions import AppError, NotFoundError, RateLimitError, ValidationError
 from logging_config import get_logger, new_request_id, setup_logging
 from labels import column_labels
+from rate_limit import SlidingWindowLimiter
 from schemas import (ApiResponse, ExecuteRequest, ImportRequest, LoginRequest,
                      QueryRequest, ReviewRequest, SQLRequest)
 from tools import execute_sql, get_statistics, list_history
@@ -34,10 +36,42 @@ from chart_service import build_chart
 setup_logging()
 logger = get_logger('api')
 
+# ---------- 限流器（进程内） ----------
+# 登录：同一 IP+账号连续失败、以及同一 IP 的总尝试次数
+_login_fails = SlidingWindowLimiter(settings.login_max_failures, settings.login_window_seconds)
+_login_probe = SlidingWindowLimiter(settings.login_max_failures * 4, settings.login_window_seconds)
+# 模型调用：每用户每分钟上限，防止登录用户刷爆 API 额度
+_llm_calls = SlidingWindowLimiter(settings.query_rate_limit, settings.query_rate_window)
+# SQL 执行：不调模型，但可能压数据库，给 3 倍额度
+_sql_execs = SlidingWindowLimiter(settings.query_rate_limit * 3, settings.query_rate_window)
+
+
+def _client_ip(request: Request) -> str:
+    return request.client.host if request.client else 'unknown'
+
+
+def _enforce(limiter: SlidingWindowLimiter, key: str, action: str) -> None:
+    allowed, wait = limiter.hit(key)
+    if not allowed:
+        raise RateLimitError(f'{action}过于频繁，请 {wait} 秒后重试',
+                             headers={'Retry-After': str(wait)})
+
+
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+
+
+async def _read_upload(file: UploadFile) -> bytes:
+    """限制单文件 10 MB：避免一个大文件把内存和磁盘占满。"""
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise ValidationError('文件超过 10 MB 上限，请拆分后再上传')
+    return data
+
+
 app = FastAPI(title='企业数据智能查询系统 API', version='3.0')
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[o.strip() for o in __import__('config').settings.cors_origins.split(',')],
+    allow_origins=[o.strip() for o in settings.cors_origins.split(',') if o.strip()],
     allow_methods=['*'],
     allow_headers=['*'],
 )
@@ -58,6 +92,7 @@ async def app_error_handler(_request, exc: AppError):
     return JSONResponse(
         status_code=exc.code,
         content={'code': exc.code, 'message': exc.message, 'data': exc.detail},
+        headers=exc.headers,
     )
 
 
@@ -92,10 +127,24 @@ def health() -> ApiResponse:
 
 # ---------- 认证 ----------
 @app.post('/api/login')
-def login(req: LoginRequest) -> ApiResponse:
+def login(req: LoginRequest, request: Request) -> ApiResponse:
+    ip = _client_ip(request)
+    fail_key = f'{ip}|{req.username}'
+
+    # 先看该账号是否已被锁，再限制同一 IP 的总尝试次数（防换账号撞库）
+    allowed, wait = _login_fails.check(fail_key)
+    if not allowed:
+        raise RateLimitError(f'该账号连续登录失败次数过多，请 {wait} 秒后重试',
+                             headers={'Retry-After': str(wait)})
+    _enforce(_login_probe, ip, '登录尝试')
+
     result = auth.login(req.username, req.password)
     if result['success']:
-        logger.info('登录成功: %s', result['username'])
+        _login_fails.reset(fail_key)
+        logger.info('登录成功: %s from %s', result['username'], ip)
+    else:
+        _login_fails.hit(fail_key)
+        logger.warning('登录失败: %s from %s', req.username, ip)
     return ok(result)
 
 
@@ -118,20 +167,24 @@ def users(_admin: AdminUser) -> ApiResponse:
 
 # ---------- 查询 ----------
 @app.post('/api/preview')
-def preview(req: SQLRequest, _user: CurrentUser) -> ApiResponse:
+def preview(req: SQLRequest, user: CurrentUser) -> ApiResponse:
     """只生成 SQL，不执行（人工确认模式第一步）。"""
+    _enforce(_llm_calls, user['username'], '查询')
     return ok(query_service.preview(req.question))
 
 
 @app.post('/api/execute')
-def execute(req: ExecuteRequest, _user: CurrentUser) -> ApiResponse:
+def execute(req: ExecuteRequest, user: CurrentUser) -> ApiResponse:
     """执行用户确认过的 SQL。"""
+    _enforce(_sql_execs, user['username'], 'SQL 执行')
     result = execute_sql(req.sql)
     payload: dict[str, Any] = {
         'question': req.question, 'sql': req.sql,
         'success': result['success'], 'columns': result['columns'],
         'column_labels': column_labels(result['columns']),
         'data': result['data'], 'row_count': result['row_count'],
+        'total_rows': result.get('total_rows', result['row_count']),
+        'truncated': result.get('truncated', False),
         'message': result['message'], 'retries': 0, 'error_type': None,
         'advice': '' if result['success'] else 'SQL 执行失败，请检查后重新预览。',
     }
@@ -146,6 +199,7 @@ def execute(req: ExecuteRequest, _user: CurrentUser) -> ApiResponse:
 
 @app.post('/api/query')
 def query(req: QueryRequest, user: CurrentUser) -> ApiResponse:
+    _enforce(_llm_calls, user['username'], '查询')
     logger.info('query: %s by %s', req.question, user['username'])
     return ok(query_service.query(req.question, req.want_chart, req.want_export,
                                   username=user['username']))
@@ -186,8 +240,9 @@ def cache_clear(_admin: AdminUser) -> ApiResponse:
 
 # ---------- 数据接入 ----------
 @app.post('/api/import/preview')
-async def import_preview(file: UploadFile = File(...)) -> ApiResponse:
-    result = import_service.parse_upload(file.filename or '', await file.read())
+async def import_preview(_user: CurrentUser, file: UploadFile = File(...)) -> ApiResponse:
+    """解析上传文件、返回预览；只解析不入库，登录用户即可用。"""
+    result = import_service.parse_upload(file.filename or '', await _read_upload(file))
     result.pop('_df', None)
     return ok(result)
 
@@ -198,7 +253,7 @@ async def import_commit(
     file: UploadFile = File(...),
     table: str = Form(...),
 ) -> ApiResponse:
-    parsed = import_service.parse_upload(file.filename or '', await file.read())
+    parsed = import_service.parse_upload(file.filename or '', await _read_upload(file))
     if not parsed['success']:
         return ok(parsed)
     result = import_service.import_rows(parsed['_df'], table, parsed['columns'])
@@ -220,7 +275,8 @@ async def submit_request(
     table: str = Form(...),
     reason: str = Form(''),
 ) -> ApiResponse:
-    result = request_service.submit(user['username'], file.filename or '', table, reason, await file.read())
+    result = request_service.submit(user['username'], file.filename or '', table, reason,
+                                   await _read_upload(file))
     return ok(result)
 
 
@@ -256,11 +312,16 @@ def import_request_file(request_id: int, admin: AdminUser) -> ApiResponse:
 
 # ---------- 文件下载 ----------
 @app.get('/api/file')
-def download(path: str) -> FileResponse:
+def download(path: str, _user: CurrentUser) -> FileResponse:
+    """只允许下载 output 目录内的文件；必须登录。"""
     from pathlib import Path
-    p = Path(path).resolve()
-    base = Path(__file__).resolve().parent.parent / 'output'
-    if base not in p.parents or not p.exists():
+    from config import ROOT
+    p = Path(path)
+    if not p.is_absolute():
+        p = ROOT / p          # 相对路径按项目根解析，不受启动目录影响
+    p = p.resolve()
+    base = (ROOT / 'output').resolve()
+    if not p.is_relative_to(base) or not p.is_file():
         raise NotFoundError('文件不存在或无权访问')
     return FileResponse(p, filename=p.name)
 

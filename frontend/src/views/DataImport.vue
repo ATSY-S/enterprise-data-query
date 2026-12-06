@@ -73,7 +73,7 @@ async function onFile(f) {
   file.value = f.raw; fileName.value = f.name; step.value = 1; result.value = null
   const form = new FormData(); form.append('file', f.raw)
   try {
-    const r = await axios.post('/api/import/preview', form)
+    const r = await axios.post('/api/import/preview', form, { headers: authHeader() })
     parsed.value = r.data?.data ?? r.data
     if (parsed.value?.success) step.value = 2
   } catch (e) { parsed.value = { success:false, message:e.message } }

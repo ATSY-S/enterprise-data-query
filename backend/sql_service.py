@@ -4,6 +4,7 @@
 新增的开关参数都有默认值，不影响既有调用方和评测脚本。
 """
 import logging
+import re
 import time
 from typing import Any
 
@@ -16,6 +17,16 @@ logger = logging.getLogger('sql_service')
 
 RETRYABLE = ('no such column', 'no such table', 'ambiguous column', 'near ', 'syntax error')
 FATAL = ('only select', 'not allowed', '不允许多条', '只允许 select', '检测到写操作')
+SQL_START = re.compile(r'^(SELECT|WITH)\b', re.I)
+
+
+def looks_like_sql(text: str) -> bool:
+    """模型有时会拒绝作答（"抱歉，我不能……"），那不是 SQL。
+
+    之前这种情况会把拒绝语当 SQL 去执行，用户看到的是"只允许 SELECT 查询"，
+    既不是真实原因，也会误导评委以为系统在拦自己人。
+    """
+    return bool(SQL_START.match((text or '').strip()))
 
 
 def classify_error(msg: str) -> str:
@@ -30,6 +41,8 @@ def classify_error(msg: str) -> str:
 
 def failure_advice(question: str, error_type: str, message: str) -> str:
     """给用户可操作的失败建议，不扔裸报错。"""
+    if error_type == 'refused':
+        return f'模型没有生成可执行的 SQL：{message} 建议换个问法，把指标、维度、时间范围说清楚。'
     if error_type == 'security':
         return '系统拒绝了这条查询，因为包含写操作或多条语句。本系统只允许读取数据，请换一个查询类问题。'
     if error_type == 'syntax_or_schema':
@@ -42,8 +55,13 @@ def failure_advice(question: str, error_type: str, message: str) -> str:
 def generate(question: str, prune_schema: bool = False) -> dict[str, Any]:
     """只生成 SQL，不执行。"""
     t0 = time.time()
-    sql = clean_sql(chat(build_messages(question, prune_schema=prune_schema)))
-    return {'question': question, 'sql': sql, 'elapsed': round(time.time() - t0, 2)}
+    text = chat(build_messages(question, prune_schema=prune_schema))
+    if not looks_like_sql(text):
+        return {'question': question, 'sql': '', 'success': False,
+                'message': text.strip().rstrip(';'),
+                'elapsed': round(time.time() - t0, 2)}
+    return {'question': question, 'sql': clean_sql(text), 'success': True, 'message': '',
+            'elapsed': round(time.time() - t0, 2)}
 
 
 def execute_sql_cached(sql: str) -> dict[str, Any]:
@@ -82,6 +100,12 @@ def generate_and_execute(
 
     for attempt in range(max_retries + 1):
         sql = clean_sql(chat(messages))
+        if not looks_like_sql(sql):
+            # 模型拒绝作答：不送去执行，直接按"未能生成 SQL"反馈
+            result = {'success': False, 'data': [], 'columns': [], 'row_count': 0,
+                      'message': sql.rstrip(';')}
+            error_type = 'refused'
+            break
         if use_cache:
             result = execute_sql_cached(sql)
             used_cache = result.get('from_cache', False)

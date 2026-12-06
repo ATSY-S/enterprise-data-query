@@ -4,6 +4,7 @@
 import json
 import sqlite3
 import re
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -13,40 +14,122 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
 from config import DATABASE_PATH, HISTORY_DB, CHARTS_DIR, REPORTS_DIR
+import db
 
 plt.rcParams['font.sans-serif'] = ['SimHei', 'Microsoft YaHei', 'DejaVu Sans']
 plt.rcParams['axes.unicode_minus'] = False
 
-FORBIDDEN = re.compile(r'\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|REPLACE|PRAGMA|ATTACH|DETACH)\b', re.I)
+FORBIDDEN = re.compile(r'\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|ATTACH|DETACH)\b', re.I)
+# REPLACE 既是写语句（REPLACE INTO）又是字符串函数 replace()，只拦前者
+FORBIDDEN_REPLACE = re.compile(r'\bREPLACE\b(?!\s*\()', re.I)
+FORBIDDEN_PRAGMA = re.compile(r'\bPRAGMA\b', re.I)
+
+# 单次查询的保护阈值：超时中断、结果集截断
+SQL_TIMEOUT_SECONDS = 8.0
+MAX_ROWS = 5000
+
+
+def _strip_literals(sql: str) -> str:
+    """把字符串字面量、引号标识符和注释替换成空格后再做关键字扫描。
+
+    否则 `WHERE note = 'update'` 这类正常查询会被误判成写操作；
+    `LIKE '%;%'` 会被误判成多语句。扫描串与原串长度无关紧要，
+    因为只用于判断“语句结构”，不用于执行。
+    """
+    out: list[str] = []
+    i, n = 0, len(sql)
+    while i < n:
+        ch = sql[i]
+        if ch in ("'", '"', '`'):
+            quote = ch
+            i += 1
+            while i < n:
+                if sql[i] == quote:
+                    # SQL 里两个连续引号表示转义
+                    if i + 1 < n and sql[i + 1] == quote:
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                if sql[i] == '\\' and quote != '`':
+                    i += 2
+                    continue
+                i += 1
+            out.append(' ')
+        elif sql.startswith('--', i):
+            j = sql.find('\n', i)
+            i = n if j < 0 else j
+            out.append(' ')
+        elif sql.startswith('/*', i):
+            j = sql.find('*/', i + 2)
+            i = n if j < 0 else j + 2
+            out.append(' ')
+        else:
+            out.append(ch)
+            i += 1
+    return ''.join(out)
 
 
 def _guard(sql: str):
-    """只读守卫：拦截非 SELECT 语句和多语句注入。"""
-    s = sql.strip().rstrip(';')
-    if ';' in s:
+    """只读守卫：拦截非 SELECT 语句、多语句注入与写操作关键字。"""
+    s = sql.strip()
+    if s.endswith(';'):
+        s = s[:-1].rstrip()
+    bare = _strip_literals(s)
+    if ';' in bare:
         raise ValueError('不允许多条 SQL 语句')
-    if not re.match(r'^(SELECT|WITH)\b', s, re.I):
+    if not re.match(r'^(SELECT|WITH)\b', bare, re.I):
         raise ValueError('只允许 SELECT 查询')
-    if FORBIDDEN.search(s):
+    if (FORBIDDEN.search(bare) or FORBIDDEN_REPLACE.search(bare)
+            or FORBIDDEN_PRAGMA.search(bare)):
         raise ValueError('检测到写操作关键字，已拒绝')
     return s
+
+
+def _arm_timeout(conn) -> bool:
+    """给 SQLite 装执行时限，超时后由 SQLite 自己中断查询。
+
+    没有这道闸，一条 `WITH RECURSIVE` 写错终止条件就能把工作线程占死。
+    每 5000 条虚拟机指令检查一次，正常查询开销可忽略。
+    """
+    if not isinstance(conn, sqlite3.Connection):
+        return False   # MySQL 交给驱动层 read_timeout
+    deadline = time.monotonic() + SQL_TIMEOUT_SECONDS
+    conn.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 5000)
+    return True
 
 
 def execute_sql(sql_query: str) -> dict:
     try:
         sql = _guard(sql_query)
-        conn = sqlite3.connect(DATABASE_PATH)
-        df = pd.read_sql_query(sql, conn)
-        conn.close()
-        return {
-            'success': True,
-            'data': df.to_dict(orient='records'),
-            'columns': list(df.columns),
-            'row_count': len(df),
-            'message': f'查询成功，共 {len(df)} 行',
-        }
+        with db.connect() as conn:
+            armed = _arm_timeout(conn)
+            try:
+                df = pd.read_sql_query(sql, conn)
+            finally:
+                if armed:
+                    conn.set_progress_handler(None, 0)
     except Exception as e:
-        return {'success': False, 'data': [], 'columns': [], 'row_count': 0, 'message': str(e)}
+        msg = str(e)
+        if 'interrupted' in msg.lower():
+            msg = f'查询超过 {SQL_TIMEOUT_SECONDS:.0f} 秒已中止，请缩小范围（加时间、门店条件或 LIMIT）'
+        return {'success': False, 'data': [], 'columns': [], 'row_count': 0,
+                'total_rows': 0, 'truncated': False, 'message': msg}
+
+    total = len(df)
+    truncated = total > MAX_ROWS
+    if truncated:
+        df = df.head(MAX_ROWS)
+    return {
+        'success': True,
+        'data': df.to_dict(orient='records'),
+        'columns': list(df.columns),
+        'row_count': len(df),
+        'total_rows': total,
+        'truncated': truncated,
+        'message': (f'查询成功，共 {total} 行；结果过多，仅返回前 {MAX_ROWS} 行'
+                    if truncated else f'查询成功，共 {total} 行'),
+    }
 
 
 def get_statistics(data_json: str) -> dict:

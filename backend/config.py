@@ -35,7 +35,17 @@ class Settings(BaseSettings):
     # 服务
     api_host: str = Field(default='127.0.0.1')
     api_port: int = Field(default=8600, ge=1024, le=65535)
-    cors_origins: str = Field(default='*', description='逗号分隔的允许来源')
+    cors_origins: str = Field(
+        default='http://localhost:5173,http://127.0.0.1:5173,'
+                'http://localhost:8600,http://127.0.0.1:8600',
+        description='逗号分隔的允许来源；前端由 vite 代理时同源，无需额外配置')
+
+    # 会话与限流
+    session_ttl_hours: int = Field(default=12, ge=1, le=720, description='登录令牌有效期（小时）')
+    login_max_failures: int = Field(default=5, ge=1, le=100, description='同一账号连续失败上限')
+    login_window_seconds: int = Field(default=300, ge=10, description='登录失败计数窗口（秒）')
+    query_rate_limit: int = Field(default=20, ge=1, le=1000, description='每用户每分钟可发起的模型调用次数')
+    query_rate_window: int = Field(default=60, ge=10, description='模型调用限流窗口（秒）')
 
     # 数据库：sqlite（默认）或 mysql
     db_type: str = Field(default='sqlite', description='业务库类型 sqlite/mysql')
