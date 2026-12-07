@@ -30,7 +30,7 @@
             <div v-if="!m.result.chart?.available && m.result.chart?.kpi" class="kpi-row">
               <div v-for="(v,k) in m.result.chart.kpi" :key="k" class="kpi-card">
                 <div class="kpi-label">{{ m.result.column_labels?.[k] || k }}</div>
-                <div class="kpi-value">{{ fmt(v) }}</div>
+                <div class="kpi-value">{{ kpiText(m.result, k, v) }}</div>
               </div>
             </div>
             <!-- 已用指标卡承接的单值结果不再重复展示表格；空结果也不留空表格 -->
@@ -39,7 +39,7 @@
               <tbody><tr v-for="(row,ri) in m.result.data.slice(0,20)" :key="ri">
                 <td v-for="c in m.result.columns" :key="c" :class="{ num: isNumCol(m.result,c) }">
                   <span v-if="isBlank(row[c])" class="null">—</span>
-                  <template v-else>{{ cellText(row[c], isNumCol(m.result,c)) }}</template>
+                  <template v-else>{{ cellText(row[c], colKind(m.result,c)) }}</template>
                 </td>
               </tr></tbody>
             </table>
@@ -101,7 +101,7 @@ async function send(preset) {
       const d = r.data?.data ?? r.data
       const empty = isEmptyResult(d)
       d.emptyResult = empty
-      d.numCols = numericColumns(d)
+      d.colKinds = classifyColumns(d)
       messages.value.push({ role:'ai', content: d.success
         ? (empty ? (d.message || '查询完成，没有匹配的数据。') : '已查询完成，结果如下：')
         : (d.advice || '查询失败：'+d.message), result:d })
@@ -121,7 +121,7 @@ async function confirmExecute(msg) {
     const r = await axios.post('/api/execute', { question:msg.result.question, sql:msg.result.sql, want_chart:true }, { headers: authHeader() })
     const d = r.data?.data ?? r.data
     d.emptyResult = isEmptyResult(d)
-    d.numCols = numericColumns(d)
+    d.colKinds = classifyColumns(d)
     msg.result = d
     msg.content = d.success
       ? (d.emptyResult ? (d.message || '执行完成，没有匹配的数据。') : '已按确认的 SQL 执行完成：')
@@ -145,6 +145,11 @@ function fmt(v) {
 // 判断看列名（后端返回的英文列名稳定，不依赖中文别名）。
 const NOT_A_QUANTITY = /(^id$|_id$|_no$|_code$|_sn$|year|month|day|date|time|phone|level)/i
 
+// 比率列：核销率/增长率这类，库里按 0~1 存，直接显示 0.583 不好读。
+// 只在「标签像比率 + 整列绝对值都 ≤ 1」时才转百分比；
+// 模型若自己写了 *100（值会 > 1），条件不成立，原样显示 —— 不猜单位。
+const PERCENT_HINT = /率|占比|比例/
+
 function isNumeric(v) {
   if (typeof v === 'number') return Number.isFinite(v)
   if (typeof v !== 'string') return false
@@ -152,28 +157,48 @@ function isNumeric(v) {
   return /^-?(0|[1-9]\d*)(\.\d+)?$/.test(v.trim())
 }
 
-// 整列都是数字才算数值列：一列里混了文字（如「未填写」）就退回原样显示，
-// 避免半列格式化出现「13,054,219 / 暂无」这种参差。
-function numericColumns(d) {
-  const rows = (d?.data || []).slice(0, 20)
-  return (d?.columns || []).filter(c => {
-    if (NOT_A_QUANTITY.test(c)) return false
-    const vals = rows.map(r => r[c]).filter(v => v !== null && v !== '' && v !== undefined)
-    return vals.length > 0 && vals.every(isNumeric)
-  })
-}
-
-function isNumCol(d, c) {
-  return !!d?.numCols?.includes(c)
-}
-
 function isBlank(v) {
   return v === null || v === undefined || v === ''
 }
 
-function cellText(v, isNum) {
-  if (isNum) return fmt(Number(v))
-  return String(v)
+// 给每一列定一种显示方式：number（千分位）/ percent（百分比）/ 不记录（原样显示）。
+// 整列混了文字（如「未填写」）就整列原样，避免半列格式化成「13,054,219 / 暂无」。
+function classifyColumns(d) {
+  const rows = (d?.data || []).slice(0, 20)
+  const kinds = {}
+  for (const c of d?.columns || []) {
+    if (NOT_A_QUANTITY.test(c)) continue
+    const nums = rows.map(r => r[c]).filter(v => !isBlank(v))
+    if (!nums.length || !nums.every(isNumeric)) continue
+    const asNum = nums.map(Number)
+    const looksRatio = PERCENT_HINT.test(d.column_labels?.[c] || c)
+    kinds[c] = looksRatio && asNum.every(v => Math.abs(v) <= 1) ? 'percent' : 'number'
+  }
+  return kinds
+}
+
+function isNumCol(d, c) {
+  return !!d?.colKinds?.[c]
+}
+
+function colKind(d, c) {
+  return d?.colKinds?.[c] || null
+}
+
+function percentOf(v) {
+  return (Math.round(Number(v) * 1000) / 10) + '%'
+}
+
+function cellText(v, kind) {
+  if (kind === 'percent') return percentOf(v)
+  return kind ? fmt(Number(v)) : String(v)
+}
+
+// 指标卡沿用同一套判断：单值的核销率也要显示 81.5%，不能表里一个样、卡片一个样
+function kpiText(d, k, v) {
+  const label = d?.column_labels?.[k] || k
+  if (typeof v === 'number' && PERCENT_HINT.test(label) && Math.abs(v) <= 1) return percentOf(v)
+  return fmt(v)
 }
 
 // 下载走 axios 带 Authorization 头：/api/file 已要求登录，

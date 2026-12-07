@@ -40,9 +40,21 @@ let bigChart = null
 
 const PALETTE = ['#2563eb', '#0891b2', '#7c3aed', '#059669', '#d97706']
 
+// 和结果表保持同一口径：y 轴名是比率（核销率/占比）且整组数值都在 ±1 内，
+// 就按百分比显示。否则模型写了 *100 的图会被二次放大。
+function isRatio(chart) {
+  if (!/率|占比|比例/.test(chart?.y_name || '')) return false
+  const vals = (chart?.series || []).flatMap(s => s.data || []).filter(v => typeof v === 'number')
+  return vals.length > 0 && vals.every(v => Math.abs(v) <= 1)
+}
+
+const thousands = v => (typeof v === 'number' ? v.toLocaleString('zh-CN', { maximumFractionDigits: 2 }) : v)
+const percent = v => (typeof v === 'number' ? Math.round(v * 1000) / 10 + '%' : v)
+
 function option(big = false) {
   const c = props.chart
   const type = localType.value
+  const ratio = isRatio(c)
   const base = {
     color: PALETTE,
     animationDuration: 500,
@@ -53,6 +65,7 @@ function option(big = false) {
       backgroundColor: '#ffffff', borderColor: '#d1d5db', borderWidth: 1,
       textStyle: { color: '#1f2937', fontSize: 12 },
       extraCssText: 'box-shadow:0 4px 12px rgba(0,0,0,.08);border-radius:6px;',
+      valueFormatter: ratio ? percent : thousands,
     },
     legend: { bottom: 0, textStyle: { color: '#6b7280', fontSize: 11 }, type: 'scroll' },
     grid: { left: 16, right: 24, top: 36, bottom: 56, containLabel: true },
@@ -78,7 +91,9 @@ function option(big = false) {
     },
     yAxis: {
       type: 'value', name: c.y_name || '', nameTextStyle: { color: '#9ca3af', fontSize: 11 },
-      axisLabel: { color: '#9ca3af', fontSize: 11, formatter: v => Math.abs(v) >= 10000 ? (v / 10000).toFixed(0) + '万' : v },
+      axisLabel: { color: '#9ca3af', fontSize: 11, formatter: v => ratio
+        ? Math.round(v * 1000) / 10 + '%'
+        : (Math.abs(v) >= 10000 ? (v / 10000).toFixed(0) + '万' : thousands(v)) },
       splitLine: { lineStyle: { color: '#eef2f7' } },
     },
     dataZoom: c.labels.length > 14 ? [
