@@ -35,9 +35,12 @@
             </div>
             <!-- 已用指标卡承接的单值结果不再重复展示表格；空结果也不留空表格 -->
             <table v-if="m.result.data?.length && !m.result.emptyResult && !(!m.result.chart?.available && m.result.chart?.kpi)" class="data">
-              <thead><tr><th v-for="c in m.result.columns" :key="c">{{ m.result.column_labels?.[c] || c }}</th></tr></thead>
+              <thead><tr><th v-for="c in m.result.columns" :key="c" :class="{ num: isNumCol(m.result,c) }">{{ m.result.column_labels?.[c] || c }}</th></tr></thead>
               <tbody><tr v-for="(row,ri) in m.result.data.slice(0,20)" :key="ri">
-                <td v-for="c in m.result.columns" :key="c">{{ row[c] }}</td>
+                <td v-for="c in m.result.columns" :key="c" :class="{ num: isNumCol(m.result,c) }">
+                  <span v-if="isBlank(row[c])" class="null">—</span>
+                  <template v-else>{{ cellText(row[c], isNumCol(m.result,c)) }}</template>
+                </td>
               </tr></tbody>
             </table>
             <div v-if="m.result.row_count>20" style="font-size:11px;color:#9ca3af;margin-top:6px">仅展示前 20 行</div>
@@ -98,6 +101,7 @@ async function send(preset) {
       const d = r.data?.data ?? r.data
       const empty = isEmptyResult(d)
       d.emptyResult = empty
+      d.numCols = numericColumns(d)
       messages.value.push({ role:'ai', content: d.success
         ? (empty ? (d.message || '查询完成，没有匹配的数据。') : '已查询完成，结果如下：')
         : (d.advice || '查询失败：'+d.message), result:d })
@@ -117,6 +121,7 @@ async function confirmExecute(msg) {
     const r = await axios.post('/api/execute', { question:msg.result.question, sql:msg.result.sql, want_chart:true }, { headers: authHeader() })
     const d = r.data?.data ?? r.data
     d.emptyResult = isEmptyResult(d)
+    d.numCols = numericColumns(d)
     msg.result = d
     msg.content = d.success
       ? (d.emptyResult ? (d.message || '执行完成，没有匹配的数据。') : '已按确认的 SQL 执行完成：')
@@ -133,6 +138,42 @@ function fmt(v) {
     return v.toLocaleString('zh-CN', { maximumFractionDigits: 2 })
   }
   return v
+}
+
+// 千分位只加在「量」上，不加在「编号」和「刻度」上：
+// order_id=12345 写成 12,345 就变成另一个编号，year=2025 写成 2,025 更是读错。
+// 判断看列名（后端返回的英文列名稳定，不依赖中文别名）。
+const NOT_A_QUANTITY = /(^id$|_id$|_no$|_code$|_sn$|year|month|day|date|time|phone|level)/i
+
+function isNumeric(v) {
+  if (typeof v === 'number') return Number.isFinite(v)
+  if (typeof v !== 'string') return false
+  // 排除 007 这类带前导零的编号
+  return /^-?(0|[1-9]\d*)(\.\d+)?$/.test(v.trim())
+}
+
+// 整列都是数字才算数值列：一列里混了文字（如「未填写」）就退回原样显示，
+// 避免半列格式化出现「13,054,219 / 暂无」这种参差。
+function numericColumns(d) {
+  const rows = (d?.data || []).slice(0, 20)
+  return (d?.columns || []).filter(c => {
+    if (NOT_A_QUANTITY.test(c)) return false
+    const vals = rows.map(r => r[c]).filter(v => v !== null && v !== '' && v !== undefined)
+    return vals.length > 0 && vals.every(isNumeric)
+  })
+}
+
+function isNumCol(d, c) {
+  return !!d?.numCols?.includes(c)
+}
+
+function isBlank(v) {
+  return v === null || v === undefined || v === ''
+}
+
+function cellText(v, isNum) {
+  if (isNum) return fmt(Number(v))
+  return String(v)
 }
 
 // 下载走 axios 带 Authorization 头：/api/file 已要求登录，
@@ -162,4 +203,7 @@ async function download(p) {
 .kpi-label { font-size: 12px; color: var(--muted); }
 .kpi-value { font-size: 26px; font-weight: 600; color: var(--brand-dark); margin-top: 6px; letter-spacing: .5px; }
 .truncate-tip { margin-top: 6px; padding: 6px 10px; font-size: 12px; color: #92400e; background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; }
+/* 数字列右对齐 + 等宽数字：千分位逗号上下对齐，金额才能一眼比大小 */
+table.data td.num, table.data th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.null { color: #9ca3af; }
 </style>

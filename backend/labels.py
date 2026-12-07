@@ -25,6 +25,10 @@ FIELD_LABELS = {
     'verify_rate': '核销率', 'sales_amount': '销售额', 'sales': '销售额',
     'total_sales': '销售总额', 'total_amount_sum': '销售总额',
     'avg_amount': '平均金额', 'avg_order': '平均订单金额', 'customer_price': '客单价',
+    # 模型偏向自造语义化别名（avg_order_value 之类），这几个出现频率最高，直接给中文
+    'avg_order_value': '客单价', 'avg_price': '均价', 'avg_quantity': '平均销量',
+    'total_quantity': '销量', 'order_quantity': '销量', 'gmv': '成交总额',
+    'verify_count': '核销数', 'receive_count': '发券数', 'coupon_count': '发券数',
     'gross_profit': '毛利', 'profit': '利润', 'cost': '成本',
     'order_count': '订单数', 'cnt': '数量', 'count': '数量', 'n': '数量',
     'total': '合计', 'value': '数值', 'v': '数值', 'num': '数量',
