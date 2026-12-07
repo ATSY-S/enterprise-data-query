@@ -9,6 +9,8 @@ from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
+import openpyxl
+from openpyxl.utils import get_column_letter
 
 from config import DATABASE_PATH, HISTORY_DB, REPORTS_DIR
 from labels import label_of
@@ -164,13 +166,82 @@ def _cn_columns(columns) -> list:
     return out
 
 
+# 导出格式与界面用同一套判断：量加千分位、比率转百分比、编号与年份原样。
+# 注意这是「单元格数字格式」，值本身仍是数，能直接求和排序，不会变成文本。
+_NOT_A_QUANTITY = re.compile(
+    r'(^id$|_id$|_no$|_code$|_sn$|year|month|day|date|time|phone|level)', re.I)
+_PERCENT_HINT = re.compile(r'率|占比|比例')
+NUMBER_FMT = '#,##0.##'   # 13,054,219 / 1,899.55，小数最多两位且不留多余的 0
+PERCENT_FMT = '0.#%'      # 0.583 → 58.3%，值仍是 0.583，Excel 自己乘 100
+
+
+def _column_kinds(df) -> list:
+    """逐列判定导出格式：'number' / 'percent' / None（保持常规）。"""
+    kinds = []
+    for c in df.columns:
+        kind = None
+        if not _NOT_A_QUANTITY.search(str(c)):
+            nums = pd.to_numeric(df[c], errors='coerce')
+            # 整列都是数字才处理；有空值或文字就整列不动，避免半列格式化
+            if len(nums) and nums.notna().all():
+                if _PERCENT_HINT.search(label_of(str(c))):
+                    # 比率语义的列：要么 0~1 转百分比，要么原样；
+                    # 不套千分位，否则已乘过 100 的增长率会变成「1,234.5」
+                    if nums.abs().max() <= 1:
+                        kind = 'percent'
+                else:
+                    kind = 'number'
+        kinds.append(kind)
+    return kinds
+
+
+def _approx_text(v, kind) -> str:
+    """估算单元格显示出来的文字宽度，用来定列宽。"""
+    if isinstance(v, bool) or v is None:
+        return '' if v is None else str(v)
+    if kind == 'percent' and isinstance(v, (int, float)):
+        return f'{v * 100:.1f}'.rstrip('0').rstrip('.') + '%'
+    if kind == 'number' and isinstance(v, (int, float)):
+        # 与 NUMBER_FMT 一致：千分位 + 最多两位小数
+        return f'{v:,.2f}'.rstrip('0').rstrip('.')
+    return str(v)
+
+
+def _disp_width(text) -> int:
+    """中文按两个字符宽算。"""
+    return sum(2 if ord(ch) > 127 else 1 for ch in str(text))
+
+
+def _apply_formats(path, kinds) -> None:
+    """写数字格式（第 2 行起）并估算列宽，表头保持原样。
+
+    列宽必须一起算：只写 #,##0.## 而不给宽度，13,054,219 打开就是一堆 ####。
+    """
+    wb = openpyxl.load_workbook(path)
+    ws = wb.active
+    for col, kind in enumerate(kinds, start=1):
+        if not kind:
+            continue
+        fmt = PERCENT_FMT if kind == 'percent' else NUMBER_FMT
+        for row in range(2, ws.max_row + 1):
+            ws.cell(row=row, column=col).number_format = fmt
+    for col, kind in enumerate(kinds, start=1):
+        widest = _disp_width(ws.cell(row=1, column=col).value)
+        for row in range(2, ws.max_row + 1):
+            widest = max(widest, _disp_width(_approx_text(ws.cell(row=row, column=col).value, kind)))
+        ws.column_dimensions[get_column_letter(col)].width = min(max(widest + 2, 10), 42)
+    wb.save(path)
+
+
 def export_to_excel(data_json: str, filename: str = None) -> dict:
     try:
         df = pd.DataFrame(json.loads(data_json))
+        kinds = _column_kinds(df)
         df.columns = _cn_columns(list(df.columns))
         name = filename or f'result_{datetime.now():%Y%m%d_%H%M%S}.xlsx'
         path = REPORTS_DIR / name
         df.to_excel(path, index=False)
+        _apply_formats(path, kinds)
         return {'success': True, 'path': str(path), 'message': 'Excel 已导出'}
     except Exception as e:
         return {'success': False, 'message': str(e)}

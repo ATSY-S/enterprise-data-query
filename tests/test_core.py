@@ -117,3 +117,45 @@ class TestStatistics:
         assert r['success']
         assert r['data']['amount']['总和'] == 60.0
         assert r['data']['amount']['平均值'] == 20.0
+
+
+class TestExcelExport:
+    """导出：中文表头 + 数字格式（千分位/百分比），编号与年份不套格式。"""
+
+    def _export(self, rows, name):
+        import json
+        from tools import export_to_excel
+        r = export_to_excel(json.dumps(rows, ensure_ascii=False), filename=name)
+        assert r['success'], r['message']
+        return Path(r['path'])
+
+    def test_number_and_percent_format(self):
+        import openpyxl
+        from tools import NUMBER_FMT, PERCENT_FMT
+        p = self._export([
+            {'order_id': 12345, 'sales_amount': 13054219.0, 'verify_rate': 0.583},
+            {'order_id': 67890, 'sales_amount': 1899.55, 'verify_rate': 0.8},
+        ], 'pytest_fmt.xlsx')
+        try:
+            ws = openpyxl.load_workbook(p).active
+            assert [c.value for c in ws[1]] == ['订单编号', '销售额', '核销率']
+            assert ws['A2'].number_format == 'General'      # 编号不能被 12,345 化
+            assert ws['B2'].number_format == NUMBER_FMT
+            assert ws['B2'].value == 13054219.0             # 值仍是数，能求和
+            assert ws['C2'].number_format == PERCENT_FMT
+            assert ws['C2'].value == 0.583                  # 不是 58.3，Excel 自己乘
+            # 列宽按显示文本估算，否则 13,054,219 会显示成 ####
+            assert ws.column_dimensions['B'].width >= 12
+        finally:
+            p.unlink(missing_ok=True)
+
+    def test_rate_already_percent_stays_plain(self):
+        """模型自己写了 *100 时值会 >1，不能再套百分比格式。"""
+        p = self._export([{'store_name': 'A店', 'growth': 12.5}], 'pytest_fmt2.xlsx')
+        try:
+            import openpyxl
+            ws = openpyxl.load_workbook(p).active
+            assert ws['B2'].number_format == 'General'
+        finally:
+            p.unlink(missing_ok=True)
+

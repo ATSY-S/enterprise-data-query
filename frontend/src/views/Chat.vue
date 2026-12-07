@@ -172,7 +172,12 @@ function classifyColumns(d) {
     if (!nums.length || !nums.every(isNumeric)) continue
     const asNum = nums.map(Number)
     const looksRatio = PERCENT_HINT.test(d.column_labels?.[c] || c)
-    kinds[c] = looksRatio && asNum.every(v => Math.abs(v) <= 1) ? 'percent' : 'number'
+    if (looksRatio) {
+      // 比率列：0~1 转百分比，否则原样（已乘过 100 的值加千分位会变成「1,234.5」）
+      if (asNum.every(v => Math.abs(v) <= 1)) kinds[c] = 'percent'
+      continue
+    }
+    kinds[c] = 'number'
   }
   return kinds
 }
