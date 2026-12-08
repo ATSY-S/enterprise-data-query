@@ -2,6 +2,8 @@ import { createApp } from 'vue'
 import axios from 'axios'
 import ElementPlus from 'element-plus'
 import 'element-plus/dist/index.css'
+// 不设中文语言包时，分页会显示 "20/page"、"Go to"，日期控件也会是英文
+import zhCn from 'element-plus/es/locale/lang/zh-cn'
 // 只注册实际用到的图标：整包 @element-plus/icons-vue 会多出几百个未使用的图标
 import { DataAnalysis, ChatDotRound, UploadFilled, Tickets, Checked, Clock, Document, InfoFilled } from '@element-plus/icons-vue'
 import App from './App.vue'
@@ -26,7 +28,7 @@ axios.interceptors.response.use(r => r, err => {
 })
 
 const app = createApp(App)
-app.use(ElementPlus)
+app.use(ElementPlus, { locale: zhCn })
 // 侧边栏菜单按字符串名用 <component :is="...">，必须全局注册才能按名解析
 const ICONS = { DataAnalysis, ChatDotRound, UploadFilled, Tickets, Checked, Clock, Document, InfoFilled }
 for (const [name, comp] of Object.entries(ICONS)) app.component(name, comp)

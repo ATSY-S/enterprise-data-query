@@ -35,15 +35,29 @@
             </div>
             <!-- 已用指标卡承接的单值结果不再重复展示表格；空结果也不留空表格 -->
             <table v-if="m.result.data?.length && !m.result.emptyResult && !(!m.result.chart?.available && m.result.chart?.kpi)" class="data">
-              <thead><tr><th v-for="c in m.result.columns" :key="c" :class="{ num: isNumCol(m.result,c) }">{{ m.result.column_labels?.[c] || c }}</th></tr></thead>
-              <tbody><tr v-for="(row,ri) in m.result.data.slice(0,20)" :key="ri">
+              <thead><tr><th v-for="c in m.result.columns" :key="c" :class="{ num: isNumCol(m.result,c) }"
+                             @click="sortBy(m.result, c)">
+                {{ m.result.column_labels?.[c] || c }}<span v-if="m.result.sortKey===c" class="sort-mark">{{ m.result.sortDir>0?'▲':'▼' }}</span>
+              </th></tr></thead>
+              <tbody><tr v-for="(row,ri) in pagedRows(m.result)" :key="ri">
                 <td v-for="c in m.result.columns" :key="c" :class="{ num: isNumCol(m.result,c) }">
                   <span v-if="isBlank(row[c])" class="null">—</span>
                   <template v-else>{{ cellText(row[c], colKind(m.result,c)) }}</template>
                 </td>
               </tr></tbody>
             </table>
-            <div v-if="m.result.row_count>20" style="font-size:11px;color:#9ca3af;margin-top:6px">仅展示前 20 行</div>
+            <div v-if="(m.result.data?.length || 0) > 20" class="pager">
+              <span class="pager-info">共 {{ m.result.row_count }} 行</span>
+              <el-pagination
+                :current-page="m.result.page || 1"
+                :page-size="m.result.pageSize || 20"
+                :page-sizes="PAGE_SIZES"
+                :total="m.result.data.length"
+                layout="sizes, prev, pager, next, jumper"
+                size="small" background
+                @current-change="p => (m.result.page = p)"
+                @size-change="s => { m.result.pageSize = s; m.result.page = 1 }" />
+            </div>
             <div v-if="m.result.truncated" class="truncate-tip">
               结果超过单次返回上限，已截断为前 {{ m.result.row_count }} 行（共 {{ m.result.total_rows }} 行）。请加时间或维度条件缩小范围。
             </div>
@@ -199,6 +213,41 @@ function cellText(v, kind) {
   return kind ? fmt(Number(v)) : String(v)
 }
 
+// 结果分页：后端最多返回 5000 行，全部留在浏览器里翻页，不再只给前 20 行
+const PAGE_SIZES = [20, 50, 100]
+const collator = new Intl.Collator('zh-Hans-CN', { numeric: true, sensitivity: 'base' })
+
+// 点表头排序：第三次点击取消排序，回到数据库给出的原始顺序
+function sortBy(r, col) {
+  if (r.sortKey !== col) { r.sortKey = col; r.sortDir = -1 }      // 首次按降序（看大数最常用）
+  else if (r.sortDir === -1) { r.sortDir = 1 }
+  else { r.sortKey = null; r.sortDir = 1 }
+  r.page = 1
+}
+
+function sortedRows(r) {
+  const rows = r?.data || []
+  if (!r?.sortKey) return rows
+  const key = r.sortKey
+  const dir = r.sortDir || 1
+  return [...rows].sort((a, b) => {
+    const x = a[key], y = b[key]
+    if (isBlank(x)) return 1           // 空值始终排最后，不参与翻转
+    if (isBlank(y)) return -1
+    const both = (typeof x === 'number' || isNumeric(x)) && (typeof y === 'number' || isNumeric(y))
+    // 编号类列按字符串比，数值列按数字比，避免 order_no 被当成数字截断
+    if (both && !NOT_A_QUANTITY.test(key)) return (Number(x) - Number(y)) * dir
+    return collator.compare(String(x), String(y)) * dir
+  })
+}
+
+function pagedRows(r) {
+  const rows = sortedRows(r)
+  const size = r?.pageSize || 20
+  const page = r?.page || 1
+  return rows.slice((page - 1) * size, page * size)
+}
+
 // 指标卡沿用同一套判断：单值的核销率也要显示 81.5%，不能表里一个样、卡片一个样
 function kpiText(d, k, v) {
   const label = d?.column_labels?.[k] || k
@@ -236,4 +285,11 @@ async function download(p) {
 /* 数字列右对齐 + 等宽数字：千分位逗号上下对齐，金额才能一眼比大小 */
 table.data td.num, table.data th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .null { color: #9ca3af; }
+/* 分页条：与表格同宽、靠右，左侧补一句总行数，避免翻页时忘了总共有多少 */
+.pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; flex-wrap: wrap; }
+.pager-info { font-size: 11px; color: #9ca3af; }
+/* 表头可点排序：默认是手型 + 悬停提示，排序中的列显示箭头 */
+table.data th { cursor: pointer; user-select: none; }
+table.data th:hover { color: var(--brand); }
+.sort-mark { font-size: 9px; margin-left: 3px; color: var(--brand); }
 </style>

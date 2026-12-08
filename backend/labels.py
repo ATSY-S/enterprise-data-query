@@ -9,7 +9,7 @@ FIELD_LABELS = {
     # 业务字段
     'id': '编号', 'order_id': '订单编号', 'customer_id': '客户编号',
     'product_id': '商品编号', 'store_id': '门店编号', 'activity_id': '活动编号',
-    'employee_id': '员工编号', 'order_no': '订单号',
+    'employee_id': '员工编号', 'employee_name': '员工', 'order_no': '订单号',
     'order_date': '订单日期', 'receive_date': '领券日期', 'verify_date': '核销日期',
     'register_date': '注册日期', 'start_date': '开始日期', 'end_date': '结束日期',
     'store_name': '门店名称', 'store_level': '门店等级',
