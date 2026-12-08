@@ -12,6 +12,11 @@
         </template></el-table-column>
         <el-table-column prop="rows" label="行数" width="70" />
         <el-table-column prop="elapsed" label="耗时(s)" width="80" />
+        <el-table-column label="反馈" width="90"><template #default="{row}">
+          <el-tag v-if="row.feedback === true" type="success" size="small">有用</el-tag>
+          <el-tag v-else-if="row.feedback === false" type="danger" size="small">没用</el-tag>
+          <span v-else style="color:#9ca3af">未评价</span>
+        </template></el-table-column>
         <el-table-column prop="username" label="用户" width="100" />
       </el-table>
       <div v-else class="empty">暂无查询记录，先去「智能查询」问一句吧。</div>

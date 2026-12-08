@@ -63,6 +63,28 @@
             </div>
             <ChartView v-if="m.result.chart?.available" :chart="m.result.chart" />
             <el-button v-if="m.result.export_path" size="small" style="margin-top:8px" @click="download(m.result.export_path)">下载 Excel</el-button>
+            <!-- 结果反馈：没用的那条（问题+SQL+一句话原因）会进负样本，用来补语义层和评测集 -->
+            <div v-if="canRate(m.result)" class="fb">
+              <template v-if="!isRated(m.result)">
+                <span class="fb-ask">这条结果有用吗？</span>
+                <el-button size="small" :loading="m.result.fbSaving" @click="rate(m, true)">有用</el-button>
+                <el-button size="small" @click="m.fbOpen = !m.fbOpen">没用</el-button>
+              </template>
+              <template v-else>
+                <span class="fb-done" :class="m.result.feedback ? 'good' : 'bad'">
+                  {{ m.result.feedback ? '已标记：有用' : '已标记：没用' }}
+                </span>
+                <span v-if="m.result.feedback_note" class="fb-note">「{{ m.result.feedback_note }}」</span>
+                <el-button link size="small" @click="m.result.feedback = null">修改</el-button>
+              </template>
+              <div v-if="m.fbOpen" class="fb-box">
+                <el-input v-model="m.fbNote" size="small" maxlength="200" show-word-limit
+                          placeholder="哪里不对？可不填。例如：口径不对 / 少了一个筛选条件 / 结果和实际不符"
+                          @keydown.enter="rate(m, false)" />
+                <el-button size="small" type="primary" :loading="m.result.fbSaving" @click="rate(m, false)">提交</el-button>
+                <el-button size="small" @click="m.fbOpen = false">取消</el-button>
+              </div>
+            </div>
           </template>
         </div>
       </div>
@@ -146,8 +168,39 @@ async function confirmExecute(msg) {
     msg.executing = false
   }
 }
-function fmt(v) {
-  // 指标卡用千分位：1064843.54 → 1,064,843.54
+// ---- 结果反馈（有用 / 没用）----
+// 只有真正执行成功、且拿到 history_id 的结果才可评价：
+// 反馈回写到 history 那一行，负样本才能被拿去补语义层、进评测集。
+function canRate(d) {
+  return !!d && !d.pending && d.success === true && !!d.history_id
+}
+
+// 注意 false 也是有效值（标记为没用），不能用 !d.feedback 判断
+function isRated(d) {
+  return d?.feedback === true || d?.feedback === false
+}
+
+async function rate(m, useful) {
+  const d = m.result
+  if (!d || d.fbSaving) return
+  const note = useful ? '' : (m.fbNote || '').trim()
+  d.fbSaving = true
+  try {
+    const r = await axios.post('/api/feedback',
+      { history_id: d.history_id, useful, note }, { headers: authHeader() })
+    const res = r.data?.data ?? r.data
+    d.feedback = res.feedback
+    d.feedback_note = res.feedback_note || ''
+    m.fbOpen = false
+    window.$message?.success?.(useful ? '已记录，谢谢' : '已记录，这条会作为待改进样本')
+  } catch (e) {
+    window.$message?.error?.('反馈没提交成功，请稍后重试')
+  } finally {
+    d.fbSaving = false
+  }
+}
+
+function fmt(v) {  // 指标卡用千分位：1064843.54 → 1,064,843.54
   if (typeof v === 'number' && Number.isFinite(v)) {
     return v.toLocaleString('zh-CN', { maximumFractionDigits: 2 })
   }
@@ -292,4 +345,12 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
 table.data th { cursor: pointer; user-select: none; }
 table.data th:hover { color: var(--brand); }
 .sort-mark { font-size: 9px; margin-left: 3px; color: var(--brand); }
+/* 结果反馈条：放在结果末尾，看完表格/图表再判断，不打断读结果 */
+.fb { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--border); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fb-ask { font-size: 12px; color: var(--muted); }
+.fb-done { font-size: 12px; padding: 1px 8px; border-radius: 10px; }
+.fb-done.good { color: #15803d; background: #f0fdf4; border: 1px solid #bbf7d0; }
+.fb-done.bad { color: #b91c1c; background: #fef2f2; border: 1px solid #fecaca; }
+.fb-note { font-size: 12px; color: #6b7280; }
+.fb-box { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 6px; }
 </style>

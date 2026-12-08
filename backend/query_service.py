@@ -34,7 +34,9 @@ def query(question: str, want_chart: bool = True, want_export: bool = False,
         out['message'] = (f'查询已执行，{reason}。数据范围为 {start} 至 {end}；'
                           '问“最近 / 本月 / 上个月”这类相对时间时，请换成具体年月。')
 
-    save_history(question, r['sql'], r['success'], r['row_count'], r['elapsed'], username=username)
+    history_id = save_history(question, r['sql'], r['success'], r['row_count'],
+                              r['elapsed'], username=username)
+    out['history_id'] = history_id      # 前端「有用/没用」按这个 id 回写
     return out
 
 

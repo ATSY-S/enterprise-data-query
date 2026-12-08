@@ -247,43 +247,61 @@ def export_to_excel(data_json: str, filename: str = None) -> dict:
         return {'success': False, 'message': str(e)}
 
 
+# 老库升级：只加列，不重建表，避免动到已有留痕
+_HISTORY_EXTRA_COLUMNS = (
+    ('username', "TEXT DEFAULT 'anonymous'"),
+    ('feedback', 'INTEGER'),        # 1=有用 0=没用 NULL=未评价
+    ('feedback_note', 'TEXT'),
+    ('feedback_ts', 'TEXT'),
+)
+
+
 def _ensure_history_table(conn):
-    """建表并做向后兼容：老库没有 username 列时补上。"""
+    """建表并做向后兼容：老库缺哪列就补哪列。"""
     conn.execute('''CREATE TABLE IF NOT EXISTS history (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         ts TEXT, question TEXT, sql TEXT, success INTEGER, rows INTEGER, elapsed REAL,
         username TEXT DEFAULT 'anonymous')''')
-    cols = [r[1] for r in conn.execute('PRAGMA table_info(history)').fetchall()]
-    if 'username' not in cols:
-        conn.execute("ALTER TABLE history ADD COLUMN username TEXT DEFAULT 'anonymous'")
+    cols = {r[1] for r in conn.execute('PRAGMA table_info(history)').fetchall()}
+    for name, ddl in _HISTORY_EXTRA_COLUMNS:
+        if name not in cols:
+            conn.execute(f'ALTER TABLE history ADD COLUMN {name} {ddl}')
 
 
 def save_history(question: str, sql: str, success: bool, rows: int, elapsed: float,
-                 username: str = 'anonymous'):
-    """查询留痕，便于审计与复盘。按用户隔离。"""
+                 username: str = 'anonymous') -> int:
+    """查询留痕，便于审计与复盘。按用户隔离。
+
+    返回自增主键：前端拿它给「有用/没用」打点，反馈才能落回具体这条查询。
+    """
     conn = sqlite3.connect(HISTORY_DB)
     _ensure_history_table(conn)
-    conn.execute('''INSERT INTO history(ts,question,sql,success,rows,elapsed,username)
-                    VALUES(?,?,?,?,?,?,?)''',
-                 (datetime.now().isoformat(timespec='seconds'), question, sql,
-                  int(success), rows, elapsed, username))
+    cur = conn.execute('''INSERT INTO history(ts,question,sql,success,rows,elapsed,username)
+                          VALUES(?,?,?,?,?,?,?)''',
+                       (datetime.now().isoformat(timespec='seconds'), question, sql,
+                        int(success), rows, elapsed, username))
+    history_id = int(cur.lastrowid)
     conn.commit()
     conn.close()
+    return history_id
 
 
 def list_history(limit: int = 20, username: str = None, role: str = None) -> dict:
     conn = sqlite3.connect(HISTORY_DB)
     _ensure_history_table(conn)
     if role == 'admin' or not username:
-        rows = conn.execute('SELECT ts,question,sql,success,rows,elapsed,username FROM history '
+        rows = conn.execute('SELECT id,ts,question,sql,success,rows,elapsed,username,'
+                            'feedback,feedback_note FROM history '
                             'ORDER BY id DESC LIMIT ?', (limit,)).fetchall()
     else:
-        rows = conn.execute('SELECT ts,question,sql,success,rows,elapsed,username FROM history '
+        rows = conn.execute('SELECT id,ts,question,sql,success,rows,elapsed,username,'
+                            'feedback,feedback_note FROM history '
                             'WHERE username=? ORDER BY id DESC LIMIT ?', (username, limit)).fetchall()
     conn.close()
     return {'success': True, 'data': [
-        {'ts': r[0], 'question': r[1], 'sql': r[2], 'success': bool(r[3]),
-         'rows': r[4], 'elapsed': r[5], 'username': r[6]}
+        {'id': r[0], 'ts': r[1], 'question': r[2], 'sql': r[3], 'success': bool(r[4]),
+         'rows': r[5], 'elapsed': r[6], 'username': r[7],
+         'feedback': None if r[8] is None else bool(r[8]), 'feedback_note': r[9]}
         for r in rows]}
 
 

@@ -7,7 +7,8 @@
 设计说明：
 - 只用标准库 urllib，不额外装 requests，答辩机器上零准备。
 - 会真调一次大模型（约 2~5 秒），用来证明 key、提示词、语义层都还活着。
-- 只读断言：不写历史、不改数据；鉴权用 admin 演示账号。
+- 反馈那一项必须写一条 history（反馈要挂在这行上），跑完自动删掉，不留脏数据；
+- 除上面这一条外不写库、不改业务数据；鉴权用 admin 演示账号。
 """
 import json
 import sys
@@ -138,6 +139,45 @@ def t_semantics():
     return f"{len(metrics)} 指标 / {len(d.get('dimensions') or [])} 维度 / {len(d.get('terms') or [])} 术语"
 
 
+def t_feedback():
+    """反馈闭环：拿到 history_id → 打一次「没用」→ 统计里能看到这条负样本。"""
+    q = '冒烟自检用的反馈问题'
+    code, r = call('/api/execute', 'POST',
+                   {'question': q, 'sql': 'SELECT 1 AS n', 'want_chart': False},
+                   token=state['token'])
+    d = r['data']
+    assert code == 200 and d.get('history_id'), '执行结果没带 history_id'
+
+    code, r = call('/api/feedback', 'POST',
+                   {'history_id': d['history_id'], 'useful': False, 'note': '冒烟自检'},
+                   token=state['token'])
+    assert code == 200 and r['data']['feedback'] is False, r
+
+    code, r = call('/api/feedback/stats', token=state['token'])
+    s = r['data']
+    assert code == 200 and s['rated'] >= 1, s
+    assert any(x['history_id'] == d['history_id'] for x in s['negative_samples']), '负样本里找不到刚才那条'
+    rate = '—' if s['useful_rate'] is None else f"{s['useful_rate'] * 100:.1f}%"
+    return f"id={d['history_id']} / 已评价 {s['rated']} / 有用率 {rate}"
+
+
+SMOKE_QUESTION = '冒烟自检用的反馈问题'
+
+
+def cleanup():
+    """删掉冒烟自己写的那条 history，保持历史与负样本干净。"""
+    import sqlite3
+    from pathlib import Path
+    db = Path(__file__).resolve().parent.parent / 'data' / 'query_history.db'
+    if not db.exists():
+        return 0
+    conn = sqlite3.connect(db)
+    n = conn.execute('DELETE FROM history WHERE question=?', (SMOKE_QUESTION,)).rowcount
+    conn.commit()
+    conn.close()
+    return n
+
+
 CHECKS = [
     ('后端存活 /api/health', t_health),
     ('未登录被拦 401', t_unauth),
@@ -148,6 +188,7 @@ CHECKS = [
     ('执行+图表+导出', t_execute_and_export),
     ('查询留痕', t_history),
     ('指标词典', t_semantics),
+    ('反馈打点与汇总', t_feedback),
 ]
 
 if __name__ == '__main__':
@@ -157,6 +198,9 @@ if __name__ == '__main__':
     for ok, name, detail, cost in results:
         mark = f'{GREEN}PASS{END}' if ok else f'{RED}FAIL{END}'
         print(f'  {mark}  {name:<24} {DIM}{cost:>5.2f}s{END}  {detail}')
+    removed = cleanup()
+    if removed:
+        print(f'  {DIM}已清理冒烟写入的 {removed} 条历史{END}')
     bad = sum(1 for ok, *_ in results if not ok)
     print()
     if bad:

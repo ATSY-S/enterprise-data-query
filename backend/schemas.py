@@ -35,6 +35,13 @@ class ReviewRequest(BaseModel):
     note: str = ''
 
 
+class FeedbackRequest(BaseModel):
+    """对一条查询结果的评价：useful=True 有用，False 没用（可附一句原因）。"""
+    history_id: int = Field(..., ge=1)
+    useful: bool
+    note: str = Field('', max_length=200)
+
+
 class ApiResponse(BaseModel):
     code: int = 0
     message: str = 'ok'

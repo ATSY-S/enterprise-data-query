@@ -19,6 +19,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import auth
 import cache_service
+import feedback_service
 import import_service
 import query_service
 import request_service
@@ -29,8 +30,8 @@ from exceptions import AppError, NotFoundError, RateLimitError, ValidationError
 from logging_config import get_logger, new_request_id, setup_logging
 from labels import column_labels
 from rate_limit import SlidingWindowLimiter
-from schemas import (ApiResponse, ExecuteRequest, ImportRequest, LoginRequest,
-                     QueryRequest, ReviewRequest, SQLRequest)
+from schemas import (ApiResponse, ExecuteRequest, FeedbackRequest, ImportRequest,
+                     LoginRequest, QueryRequest, ReviewRequest, SQLRequest)
 from tools import execute_sql, get_statistics, list_history, save_history
 from chart_service import build_chart
 
@@ -45,6 +46,8 @@ _login_probe = SlidingWindowLimiter(settings.login_max_failures * 4, settings.lo
 _llm_calls = SlidingWindowLimiter(settings.query_rate_limit, settings.query_rate_window)
 # SQL 执行：不调模型，但可能压数据库，给 3 倍额度
 _sql_execs = SlidingWindowLimiter(settings.query_rate_limit * 3, settings.query_rate_window)
+# 反馈打点：轻量写库，额度放宽（用户可能连续评价多条）
+_feedback_calls = SlidingWindowLimiter(settings.query_rate_limit * 6, settings.query_rate_window)
 
 
 def _client_ip(request: Request) -> str:
@@ -185,9 +188,10 @@ def execute(req: ExecuteRequest, user: CurrentUser) -> ApiResponse:
     t0 = time.perf_counter()
     result = execute_sql(req.sql)
     elapsed = round(time.perf_counter() - t0, 2)
-    save_history(req.question or '(人工确认模式)', req.sql, result['success'],
-                 result['row_count'], elapsed, username=user['username'])
+    history_id = save_history(req.question or '(人工确认模式)', req.sql, result['success'],
+                              result['row_count'], elapsed, username=user['username'])
     payload: dict[str, Any] = {
+        'history_id': history_id,
         'question': req.question, 'sql': req.sql,
         'success': result['success'], 'columns': result['columns'],
         'column_labels': column_labels(result['columns']),
@@ -218,6 +222,24 @@ def query(req: QueryRequest, user: CurrentUser) -> ApiResponse:
 @app.get('/api/history')
 def history(user: CurrentUser, limit: int = 20) -> ApiResponse:
     return ok(list_history(limit, username=user['username'], role=user['role']).get('data', []))
+
+
+# ---------- 结果反馈（闭环） ----------
+@app.post('/api/feedback')
+def submit_feedback(req: FeedbackRequest, user: CurrentUser) -> ApiResponse:
+    """用户对一条查询结果说「有用 / 没用」。
+
+    落库后成为可回流的样本：没用的那条（问题 + SQL + 一句话原因）
+    就是下一轮补充语义层、加入评测集的输入。
+    """
+    _enforce(_feedback_calls, user['username'], '提交反馈')
+    return ok(feedback_service.rate(req.history_id, req.useful, req.note, user))
+
+
+@app.get('/api/feedback/stats')
+def feedback_stats(user: CurrentUser) -> ApiResponse:
+    """反馈汇总：管理员看全量，普通用户看自己的。"""
+    return ok(feedback_service.stats(user))
 
 
 # ---------- 概览与语义层 ----------

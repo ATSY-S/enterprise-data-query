@@ -51,6 +51,7 @@ npm run dev
 - 登录页微动态背景：光斑漂移 + Canvas 鼠标粒子交互
 - SQL 只读守卫，拦截写操作与注入
 - 查询历史与导入记录留痕，可追溯
+- 结果反馈闭环：结果卡片标「有用/没用」并附一句原因，负样本汇总后回流评测集
 - 30 道随机评测脚本、标准答案判定与 A/B 消融实验
 
 ## 目录
@@ -58,11 +59,11 @@ npm run dev
 ```
 backend/   后端：config(类型安全配置)/exceptions(异常体系)/dependencies(依赖注入)
            /logging_config(日志)/api(路由)/query_service/sql_service/llm_client
-           /stats_service/cache_service/import_service/request_service/auth/semantic
+           /stats_service/cache_service/import_service/request_service/feedback_service/auth/semantic
 data/      SQLite 业务库与历史库
 eval/      随机出题、标准答案评测与 A/B 消融
 frontend/  Vue 3 前端（ECharts 交互图表、登录、数据导入）
-tests/     80 个测试（只读守卫、错误分类、语义层口径与方言、库完整性、鉴权、会话过期、限流、图表构造、执行留痕）
+tests/     94 个测试（只读守卫、错误分类、语义层口径与方言、库完整性、鉴权、会话过期、限流、图表构造、执行留痕、反馈闭环）
 docs/      改动说明与评估文档
 output/    运行产物（交付前可清空）
 ```
