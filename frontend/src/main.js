@@ -2,7 +2,8 @@ import { createApp } from 'vue'
 import axios from 'axios'
 import ElementPlus from 'element-plus'
 import 'element-plus/dist/index.css'
-import * as Icons from '@element-plus/icons-vue'
+// 只注册实际用到的图标：整包 @element-plus/icons-vue 会多出几百个未使用的图标
+import { DataAnalysis, ChatDotRound, UploadFilled, Tickets, Checked, Clock, Document, InfoFilled } from '@element-plus/icons-vue'
 import App from './App.vue'
 import './styles/main.css'
 
@@ -26,5 +27,7 @@ axios.interceptors.response.use(r => r, err => {
 
 const app = createApp(App)
 app.use(ElementPlus)
-for (const [key, comp] of Object.entries(Icons)) app.component(key, comp)
+// 侧边栏菜单按字符串名用 <component :is="...">，必须全局注册才能按名解析
+const ICONS = { DataAnalysis, ChatDotRound, UploadFilled, Tickets, Checked, Clock, Document, InfoFilled }
+for (const [name, comp] of Object.entries(ICONS)) app.component(name, comp)
 app.mount('#app')

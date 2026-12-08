@@ -109,3 +109,6 @@ table.data th { background:#f3f4f6;font-weight:600; }
 
 .empty { text-align:center;color:#9ca3af;padding:60px 20px;font-size:13px;line-height:2; }
 .code-tip { background:#f8fafc;border:1px dashed var(--border);border-radius:8px;padding:12px 14px;font-size:12px;color:var(--muted);line-height:1.8; }
+
+/* 按需加载的页面在 chunk 下载期间占位，避免切换瞬间白屏 */
+.view-loading { padding: 60px 20px; text-align: center; font-size: 13px; color: var(--muted); }

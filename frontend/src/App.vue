@@ -30,35 +30,43 @@
         </div>
       </div>
       <div class="content">
-        <Dashboard v-if="current==='dashboard'" @go="current=$event" />
-        <Chat v-else-if="current==='chat'" />
-        <History v-else-if="current==='history'" />
-        <DataImport v-else-if="current==='import'" />
-        <ImportRequests v-else-if="current==='requests'" />
-        <Approvals v-else-if="current==='approvals'" />
-        <Metrics v-else-if="current==='metrics'" />
-        <About v-else />
+        <component :is="currentComp" @go="current = $event" />
       </div>
     </main>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, watch, defineAsyncComponent, h } from 'vue'
 import axios from 'axios'
 import { currentUser, setUser, setToken, authHeader } from './auth'
 import Login from './views/Login.vue'
 import Dashboard from './views/Dashboard.vue'
-import Chat from './views/Chat.vue'
-import History from './views/History.vue'
-import DataImport from './views/DataImport.vue'
-import ImportRequests from './views/ImportRequests.vue'
-import Approvals from './views/Approvals.vue'
-import Metrics from './views/Metrics.vue'
-import About from './views/About.vue'
+
+// 只有登录页和数据概览是首屏必需的，其余按需加载：
+// 智能查询带着 echarts（约 1MB），首屏不该为它买单。
+const lazy = loader => defineAsyncComponent({
+  loader,
+  delay: 180,                 // 本地加载极快时不闪 loading
+  timeout: 15000,
+  loadingComponent: { render: () => h('div', { class: 'view-loading' }, '页面加载中…') },
+  errorComponent: { render: () => h('div', { class: 'view-loading' }, '页面加载失败，请刷新重试') },
+})
+
+const VIEWS = {
+  dashboard: Dashboard,
+  chat: lazy(() => import('./views/Chat.vue')),
+  import: lazy(() => import('./views/DataImport.vue')),
+  requests: lazy(() => import('./views/ImportRequests.vue')),
+  approvals: lazy(() => import('./views/Approvals.vue')),
+  history: lazy(() => import('./views/History.vue')),
+  metrics: lazy(() => import('./views/Metrics.vue')),
+  about: lazy(() => import('./views/About.vue')),
+}
 
 const user = ref(currentUser())
 const current = ref('dashboard')
+const currentComp = computed(() => VIEWS[current.value] || VIEWS.about)
 const pending = ref(0)
 const isAdmin = computed(() => user.value?.role === 'admin')
 const menu = [
