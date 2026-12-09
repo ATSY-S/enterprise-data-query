@@ -34,6 +34,15 @@
               </div>
             </div>
             <!-- 已用指标卡承接的单值结果不再重复展示表格；空结果也不留空表格 -->
+            <!-- 结论先行：图在上面，明细行在下面。
+                 之前表格摆在图前面，一张 96 行的表要滚两屏才看到图，
+                 而图才是这一问的答案；下钻筛的又是下面那张表，顺序也顺了 -->
+            <ChartView v-if="m.result.chart?.available" :chart="m.result.chart"
+                       :drill="m.result.drill" @drill="p => onDrill(m, p)" />
+            <!-- 不出图的时候要说清原因，否则用户以为系统坏了 -->
+            <div v-else-if="m.result.chart && !m.result.chart.kpi" class="chart-skip">
+              未出图：{{ m.result.chart.reason }}
+            </div>
             <!-- 点图元下钻：只筛表格，不改数据；清掉条件即回到全部 -->
             <div v-if="m.result.drill" class="drill-bar" :ref="el => (drillEls[i] = el)">
               <span class="drill-chip">
@@ -51,7 +60,7 @@
               <tbody><tr v-for="(row,ri) in pagedRows(m.result)" :key="ri">
                 <td v-for="c in m.result.columns" :key="c" :class="{ num: isNumCol(m.result,c) }">
                   <span v-if="isBlank(row[c])" class="null">—</span>
-                  <template v-else>{{ cellText(row[c], colKind(m.result,c)) }}</template>
+                  <template v-else>{{ cellText(row[c], colKind(m.result,c), m.result.colDecimals?.[c]) }}</template>
                 </td>
               </tr></tbody>
             </table>
@@ -69,12 +78,6 @@
             </div>
             <div v-if="m.result.truncated" class="truncate-tip">
               结果超过单次返回上限，已截断为前 {{ m.result.row_count }} 行（共 {{ m.result.total_rows }} 行）。请加时间或维度条件缩小范围。
-            </div>
-            <ChartView v-if="m.result.chart?.available" :chart="m.result.chart"
-                       :drill="m.result.drill" @drill="p => onDrill(m, p)" />
-            <!-- 不出图的时候要说清原因，否则用户以为系统坏了 -->
-            <div v-else-if="m.result.chart && !m.result.chart.kpi" class="chart-skip">
-              未出图：{{ m.result.chart.reason }}
             </div>
             <el-button v-if="m.result.export_path" size="small" style="margin-top:8px" @click="download(m.result.export_path)">下载 Excel</el-button>
             <!-- 结果反馈：没用的那条（问题+SQL+一句话原因）会进负样本，用来补语义层和评测集 -->
@@ -112,6 +115,7 @@
 
 <script setup>
 import { ref, nextTick } from 'vue'
+import { ElMessage } from 'element-plus'
 import axios from 'axios'
 import ChartView from '../components/ChartView.vue'
 import { authHeader } from '../auth'
@@ -151,7 +155,7 @@ async function send(preset) {
       const d = r.data?.data ?? r.data
       const empty = isEmptyResult(d)
       d.emptyResult = empty
-      d.colKinds = classifyColumns(d)
+      setColKinds(d)
       messages.value.push({ role:'ai', content: d.success
         ? (empty ? (d.message || '查询完成，没有匹配的数据。') : '已查询完成，结果如下：')
         : (d.advice || '查询失败：'+d.message), result:d })
@@ -161,7 +165,12 @@ async function send(preset) {
   } finally {
     loading.value = false
     await nextTick()
-    box.value?.scrollTo({ top: box.value.scrollHeight, behavior:'smooth' })
+    // 图搬到表格上面之后，一路滚到底会停在一张 96 行表格的末尾，正好错过图。
+    // 有图就停在图上（图才是这一问的答案），没图才滚到最底。
+    const cards = box.value?.querySelectorAll('.chart-card')
+    const last = cards?.[cards.length - 1]
+    if (last) last.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    else box.value?.scrollTo({ top: box.value.scrollHeight, behavior: 'smooth' })
   }
 }
 
@@ -171,7 +180,7 @@ async function confirmExecute(msg) {
     const r = await axios.post('/api/execute', { question:msg.result.question, sql:msg.result.sql, want_chart:true }, { headers: authHeader() })
     const d = r.data?.data ?? r.data
     d.emptyResult = isEmptyResult(d)
-    d.colKinds = classifyColumns(d)
+    setColKinds(d)
     msg.result = d
     msg.content = d.success
       ? (d.emptyResult ? (d.message || '执行完成，没有匹配的数据。') : '已按确认的 SQL 执行完成：')
@@ -206,9 +215,11 @@ async function rate(m, useful) {
     d.feedback = res.feedback
     d.feedback_note = res.feedback_note || ''
     m.fbOpen = false
-    window.$message?.success?.(useful ? '已记录，谢谢' : '已记录，这条会作为待改进样本')
+    // 之前写的是 window.$message，但 main.js 从没挂过这个全局，
+    // 点完「有用」页面毫无反应，用户会以为没记上
+    ElMessage.success(useful ? '已记录，谢谢' : '已记录，这条会作为待改进样本')
   } catch (e) {
-    window.$message?.error?.('反馈没提交成功，请稍后重试')
+    ElMessage.error(e?.message || '反馈没提交成功，请稍后重试')
   } finally {
     d.fbSaving = false
   }
@@ -244,25 +255,35 @@ function isBlank(v) {
 
 // 给每一列定一种显示方式：number（千分位）/ percent（百分比）/ 不记录（原样显示）。
 // 整列混了文字（如「未填写」）就整列原样，避免半列格式化成「13,054,219 / 暂无」。
+// 顺带定这一列的小数位：同一列里 258 和 2,283.6 并排会显得没对齐，
+// 有小数就整列都保留 2 位（金额口径一致），全整数就整列都不带小数点。
 function classifyColumns(d) {
   const rows = (d?.data || []).slice(0, 20)
-  const kinds = {}
+  const kinds = {}, dec = {}
   for (const c of d?.columns || []) {
     if (NOT_A_QUANTITY.test(c)) continue
     const nums = rows.map(r => r[c]).filter(v => !isBlank(v))
     if (!nums.length || !nums.every(isNumeric)) continue
     const asNum = nums.map(Number)
+    const d2 = asNum.some(v => !Number.isInteger(v)) ? 2 : 0
     const looksRatio = PERCENT_HINT.test(d.column_labels?.[c] || c)
     if (looksRatio) {
       // 0~1 → 乘 100 加 %；1~100 说明模型已经乘过 100，只补个 % 不再放大；
       // 再大就不是比率了（可能是金额），原样显示
       if (asNum.every(v => Math.abs(v) <= 1)) kinds[c] = 'percent'
-      else if (asNum.every(v => Math.abs(v) <= 100)) kinds[c] = 'percent100'
+      else if (asNum.every(v => Math.abs(v) <= 100)) { kinds[c] = 'percent100'; dec[c] = d2 }
       continue
     }
     kinds[c] = 'number'
+    dec[c] = d2
   }
-  return kinds
+  return { kinds, dec }
+}
+
+function setColKinds(d) {
+  const meta = classifyColumns(d)
+  d.colKinds = meta.kinds
+  d.colDecimals = meta.dec
 }
 
 function isNumCol(d, c) {
@@ -277,11 +298,18 @@ function percentOf(v) {
   return (Math.round(Number(v) * 1000) / 10) + '%'
 }
 
-function cellText(v, kind) {
+// 按列统一小数位：同一列里既有 258 又有 6,949.36 会看着像没对齐
+function fmtFixed(v, dec) {
+  const n = Number(v)
+  if (!Number.isFinite(n)) return String(v)
+  return n.toLocaleString('zh-CN', { minimumFractionDigits: dec, maximumFractionDigits: dec })
+}
+
+function cellText(v, kind, dec = null) {
   if (kind === 'percent') return percentOf(v)
   // 已经是百分数（24.21）的比率列，只补单位，不再乘 100
-  if (kind === 'percent100') return fmt(Number(v)) + '%'
-  return kind ? fmt(Number(v)) : String(v)
+  if (kind === 'percent100') return fmtFixed(v, dec ?? 2) + '%'
+  return kind ? fmtFixed(v, dec ?? 2) : String(v)
 }
 
 // ---- 图表下钻：点柱子/折线点/饼块，把表格筛到那一项 ----

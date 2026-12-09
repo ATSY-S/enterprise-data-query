@@ -21,8 +21,9 @@
     <div ref="smallEl" class="chart-small" :style="{ height: smallHeight + 'px' }"></div>
     <div v-if="chart.note" class="chart-note">{{ chart.note }}</div>
     <div class="chart-tip">
+      <span v-if="pieHint" class="tip-warn">{{ pieHint }} · </span>
       <span v-if="labelHint" class="tip-warn">{{ labelHint }} · </span>
-      {{ canDrill ? '点击柱子/折线点可筛选下方表格 · ' : '' }}悬停查看数值 · 点图例可隐藏系列 · 放大后可滚轮缩放
+      {{ canDrill ? (localType === 'pie' ? '点击扇区可筛选下方表格 · ' : '点击柱子/折线点可筛选下方表格 · ') : '' }}悬停查看数值 · 点图例可隐藏系列 · 放大后可滚轮缩放
     </div>
 
     <el-dialog v-model="zoom" width="92%" top="4vh" :title="chart.title || '查询结果图表'"
@@ -38,6 +39,9 @@
 
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
+// 之前用 window.$message，但 main.js 从没把它挂到 window 上，提示其实是空转：
+// 导出失败、点「有用」之后用户什么也看不到。直接引 ElMessage 才不会静默失败。
+import { ElMessage } from 'element-plus'
 // 按需引入：只装本系统用得到的三种图与七个组件，
 // 整包 echarts 是 1.1MB，按需后约 1/3（PNG 导出依赖 CanvasRenderer）
 import * as echarts from 'echarts/core'
@@ -64,6 +68,9 @@ const localType = ref(props.chart?.type || 'bar')
 const labelsOn = ref(defaultLabelsOn(props.chart))
 let smallChart = null
 let bigChart = null
+// 屏幕上被点掉图例的系列（name → false）。导出照着它隐藏，
+// 否则「所见」是 3 条线、「所得」是 4 条线，对着 PPT 念会念错。
+let legendSel = {}
 // 画布实际宽度，用来判断每根柱子还剩多少像素放标签
 const chartWidth = ref(1000)
 
@@ -129,14 +136,30 @@ function labelPlan() {
 const labelHint = computed(() => (labelPlan() === 'peak'
   ? '数据点较密，数值标签只标各系列最高点'
   : ''))
+// 饼图一个扇区只能放一个值：多系列时只能画第 1 个系列，
+// 不说明的话用户会以为 4 个品类的数据都在这张饼里。
+// 扇区超过 10 个也一样要说一句 —— 24 个月挤成一张饼，谁也看不出占比。
+const pieHint = computed(() => {
+  if (localType.value !== 'pie') return ''
+  const s = props.chart?.series || []
+  const n = (props.chart?.labels || []).length
+  const parts = []
+  if (s.length > 1) {
+    parts.push(`饼图只画第 1 个系列（${s[0].name}），另 ${s.length - 1} 个系列请用柱状 / 折线查看`)
+  }
+  if (n > 10) parts.push(`扇区有 ${n} 个，占比看不清，建议先用柱状图或筛选后再切饼图`)
+  return parts.join('；')
+})
 
-function labelConf(type, ratio, multi, color = '#4b5563', peakIdx = -1, plan = 'all') {
+// labelsLen 由调用方给：导出会按缩放区间截一段数据，
+// 「线尾」是截断后的最后一个点，不能用全量长度算
+function labelConf(ratio, color = '#4b5563', peakIdx = -1, plan = 'all', labelsLen = 0) {
   if (plan === 'off') return { show: false }
   const fmt = p => (ratio ? percent(p.value) : compact(p.value))
   // 多系列折线有 12 个月 × 4 条线，逐点标必然叠字（echarts 的 hideOverlap 只管
   // 同一系列内部）。这类图只标每条线最后一个点 —— 既看出每条线的量级，又不糊。
   if (plan === 'end') {
-    const last = (props.chart?.labels || []).length - 1
+    const last = labelsLen - 1
     // 末端标签用系列色 + 加粗：错开之后仍能一眼认出这是哪条线
     // 两条线取值接近时末端标签会挨着，加白色描边（halo）保证压在一起也能读
     return { show: true, position: 'right', distance: 7, fontSize: 9, fontWeight: 600,
@@ -153,19 +176,23 @@ function labelConf(type, ratio, multi, color = '#4b5563', peakIdx = -1, plan = '
            formatter: fmt }
 }
 
-function option(big = false) {
+// view 只在导出时传：导出要按屏幕上当前的缩放区间截一段数据；
+// 图型、标签策略、配色都沿用屏幕上的状态，保证「所见即所得」。
+function option(big = false, view = null) {
   const c = props.chart
   const type = localType.value
   const ratio = isRatio(c)
-  const hasZoom = type !== 'pie' && (c.labels || []).length > 14
-  const multi = (c.series || []).length > 1
+  const labels = view?.labels || c.labels || []
+  const series = view?.series || c.series || []
+  const hasZoom = type !== 'pie' && labels.length > 14
+  const multi = series.length > 1
   const yName = c.y_name ? c.y_name + (c.unit ? `（${c.unit}）` : '') : ''
-  const total = (c.series || []).reduce((s, x) => s + (x.data || []).reduce((a, b) => a + (b || 0), 0), 0)
+  const total = series.reduce((s, x) => s + (x.data || []).reduce((a, b) => a + (b || 0), 0), 0)
   const plan = labelPlan()
   // 多系列折线的数值标在线尾右侧，得给它留出位置，不然被裁掉
   const endLabel = plan === 'end'
   // peak 模式：先算出每个系列自己的最高点位置，只给那一个点开标签
-  const peakIdx = (c.series || []).map(s => {
+  const peakIdx = series.map(s => {
     let idx = -1, best = -Infinity
     for (let i = 0; i < (s.data || []).length; i++) {
       const v = s.data[i]
@@ -193,7 +220,13 @@ function option(big = false) {
             bottom: hasZoom ? 76 : 42, containLabel: true },
   }
   if (type === 'pie') {
-    const name = c.series?.[0]?.name || '数值'
+    const name = series[0]?.name || '数值'
+    // 饼图按占比降序排：扇区顺序跟着月份/编码走的话，大小没有规律，
+    // 读者扫一眼看不出「谁占大头」
+    const items = labels
+      .map((l, i) => ({ name: l, value: series[0]?.data?.[i] }))
+      .filter(d => typeof d.value === 'number')
+      .sort((a, b) => b.value - a.value)
     return {
       ...base,
       color: PALETTE,
@@ -212,16 +245,20 @@ function option(big = false) {
         center: ['50%', '48%'], selectedMode: 'single',
         select: { itemStyle: { borderColor: '#1e3a8a', borderWidth: 3 } },
         itemStyle: { borderColor: '#fff', borderWidth: 2, borderRadius: 3 },
-        label: { formatter: p => `${p.name}  ${p.percent.toFixed(1)}%`, fontSize: 11, color: '#374151' },
+        // 扇区多的时候只给占比过线的扇区贴标签，其余靠悬停读：
+        // 24 个月挤成一张饼，24 个「2024-xx 4.2%」会绕着圈互相压
+        label: { formatter: p => (p.percent >= (items.length > 10 ? 3 : 0)
+                   ? `${p.name}  ${p.percent.toFixed(1)}%` : ''),
+                 fontSize: 11, color: '#374151' },
         labelLine: { length: 8, length2: 8, lineStyle: { color: '#cbd5e1' } },
-        data: c.labels.map((l, i) => ({ name: l, value: c.series[0].data[i] })),
+        data: items,
       }],
     }
   }
   return {
     ...base,
     xAxis: {
-      type: 'category', data: c.labels, name: c.x_name || '', nameLocation: 'middle',
+      type: 'category', data: labels, name: c.x_name || '', nameLocation: 'middle',
       nameGap: hasZoom ? 46 : 30, nameTextStyle: { color: '#9ca3af', fontSize: 11 },
       axisLabel: { color: '#6b7280', fontSize: 11, interval: 'auto', hideOverlap: true },
       axisLine: { lineStyle: { color: '#d1d5db' } },
@@ -248,17 +285,17 @@ function option(big = false) {
                                   areaStyle: { color: 'rgba(37,99,235,.08)' } },
         textStyle: { color: '#9ca3af', fontSize: 9 } },
     ] : [],
-    series: c.series.map((s, si) => ({
+    series: series.map((s, si) => ({
       name: s.name, type, data: s.data, barCategoryGap: '35%',
       // 折线的数值标签是画在折点上的：关掉折点，标签跟着一起没（12 个月以上
       // 默认藏折点是为了线条干净，但线尾标签需要它，必须开回来）
       barMaxWidth: 96, smooth: type === 'line',
-      showSymbol: plan === 'end' || c.labels.length < 20,
+      showSymbol: plan === 'end' || labels.length < 20,
       symbolSize: plan === 'end' ? 4 : 6, lineStyle: { width: 2 },
       itemStyle: { borderRadius: type === 'bar' ? [4, 4, 0, 0] : 0 },
       // 面积填充只给单系列：4 条线各铺一层，下半张图就成调色盘了
       areaStyle: type === 'line' && !multi ? { opacity: 0.08 } : undefined,
-      label: labelConf(type, ratio, multi, PALETTE[si % PALETTE.length], peakIdx[si], plan),
+      label: labelConf(ratio, PALETTE[si % PALETTE.length], peakIdx[si], plan, labels.length),
       // all 模式标签会打架，交给 echarts 隐藏压不下的那几个，而不是硬挤成一团黑点。
       // end / peak 模式每个系列只有一两个标签，藏掉就等于丢读数，所以放开；
       // 靠白色描边保证压在一起也能读
@@ -279,20 +316,67 @@ function stamp() {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
 }
 
-// 导出用的 option：在画布顶部留出标题区，底部加水印来源。
-// 不复用界面上的实例是有原因的 —— 界面上那个可能被缩放滑到手边，
-// 导出的图应该给的是完整数据 + 完整图头。
-function exportOption() {
+// 屏幕上那张图的实例：放大弹窗开着时以弹窗为准（用户看的就是它）
+function activeChart() { return zoom.value && bigChart ? bigChart : smallChart }
+
+// 还原屏幕状态：图型、缩放区间、被点掉的系列。
+// 缩放区间从实例里读百分比（inside / slider 两种缩放都会写进 dataZoom），
+// 再换算成下标切数据 —— 这样折线「线尾标签」也落在截断后的最后一个点上。
+function exportView() {
   const c = props.chart
-  const o = option(false)
-  const multi = (c.series || []).length > 1
+  const labels = c.labels || []
+  const n = labels.length
+  let from = 0, to = n - 1
+  const src = activeChart()
+  if (src && n > 1) {
+    try {
+      const dz = (src.getOption().dataZoom || [])[0]
+      if (dz) {
+        const s = Number(dz.start ?? 0), e = Number(dz.end ?? 100)
+        if (s > 0.5 || e < 99.5) {
+          const f = Math.max(0, Math.floor(n * s / 100))
+          const t = Math.min(n - 1, Math.ceil(n * e / 100) - 1)
+          if (t - f >= 1) { from = f; to = t }
+        }
+      }
+    } catch { /* 拿不到缩放状态就按全量导出，不至于导不出来 */ }
+  }
+  const sliced = from > 0 || to < n - 1
+  const all = c.series || []
+  const hidden = Object.keys(legendSel).filter(k => legendSel[k] === false)
+  return {
+    labels: sliced ? labels.slice(from, to + 1) : labels,
+    series: all.map(s => (sliced ? { ...s, data: (s.data || []).slice(from, to + 1) } : s)),
+    // 交给 legend.selected 而不是把系列删掉：删掉会让剩下的系列重新分配颜色，
+    // 导出的线色跟屏幕对不上
+    selected: hidden.length && hidden.length < all.length ? { ...legendSel } : null,
+    range: sliced ? [labels[from], labels[to]] : null,
+    hidden: hidden.length && hidden.length < all.length ? hidden : [],
+  }
+}
+
+// 导出用的 option：在画布顶部留出标题区，底部加水印来源。
+function exportOption(view) {
+  const c = props.chart
+  const o = option(false, view)
+  const multi = (view?.series || c.series || []).length > 1
   const meta = []
+  // 截了区间、藏了系列就必须在图头写清楚：看图的人手里只有这张 png，
+  // 不写的话他没法判断这到底是全量还是其中一段
+  if (view?.range) meta.push(`区间 ${view.range[0]} ~ ${view.range[1]}`)
   if (c.y_name) meta.push(c.y_name + (c.unit ? `（${c.unit}）` : ''))
   if (c.pivot_by) meta.push('按' + c.pivot_by + '分系列')
-  if (c.total) meta.push(`共 ${c.total} 行`)
+  if (view?.hidden?.length) meta.push('已隐藏 ' + view.hidden.join('、'))
+  if (localType.value === 'pie' && (c.series || []).length > 1) {
+    meta.push(`饼图仅含「${c.series[0].name}」`)
+  }
+  if (!view?.range && c.total) meta.push(`共 ${c.total} 行`)
 
   o.animation = false
   o.series = (o.series || []).map(s => ({ ...s, animation: false }))
+  if (view?.selected && o.legend && o.legend.show !== false) {
+    o.legend = { ...o.legend, selected: { ...(o.legend.selected || {}), ...view.selected } }
+  }
   const head = [
     { type: 'text', left: 26, top: 18, silent: true, z: 100,
       style: { text: c.title || '查询结果图表', fontSize: 19, fontWeight: 600, fill: '#1a4d73' } },
@@ -310,7 +394,7 @@ function exportOption() {
   }
   o.grid = { ...(o.grid || {}), top: multi ? 100 : 86, bottom: 54 }
   if (o.legend && o.legend.show !== false) o.legend = { ...o.legend, top: 70 }
-  // 导出的图给完整数据：去掉缩放条（它只服务于屏幕上的浏览）
+  // 导出的图不带缩放条：它只服务于屏幕上的浏览，且区间已经落进数据里了
   o.dataZoom = []
   o.xAxis = { ...o.xAxis, nameGap: 26 }
   // 图头副标题已经写了「指标（单位）」，y 轴再挂一遍就成了两行一样的灰字
@@ -322,6 +406,7 @@ function exportOption() {
 }
 
 function download() {
+  const view = exportView()
   const W = 1240, H = 700
   const host = document.createElement('div')
   host.style.cssText = `position:fixed;left:-99999px;top:0;width:${W}px;height:${H}px;`
@@ -329,14 +414,17 @@ function download() {
   let inst = null
   try {
     inst = echarts.init(host, null, { renderer: 'canvas', width: W, height: H })
-    inst.setOption(exportOption(), true)
+    inst.setOption(exportOption(view), true)
     const url = inst.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#fff' })
     const a = document.createElement('a')
     a.href = url
     a.download = `${(props.chart?.title || 'chart').replace(/[\\/:*?"<>|]/g, '_')}_${stamp()}.png`
     a.click()
+    ElMessage.success(view.range
+      ? `已导出 ${view.range[0]} ~ ${view.range[1]} 的区间`
+      : '已导出 PNG（2 倍图）')
   } catch (e) {
-    window.$message?.error?.('导出图片失败，请稍后重试')
+    ElMessage.error('导出图片失败，请稍后重试')
   } finally {
     inst?.dispose()
     host.remove()
@@ -355,11 +443,13 @@ function sameVal(a, b) {
 
 // 图上点中的是「哪个 x、哪个系列」，父组件拿它去筛表格；
 // 这里只负责把原始列名与原始取值传出去，不碰数据。
-function emitDrill(dataIndex, seriesIndex) {
+// labelOverride：饼图按占比降序排过，dataIndex 对不上原始列序，
+// 只能直接传扇区名，否则下钻会筛到别的月份去。
+function emitDrill(dataIndex, seriesIndex, labelOverride = null) {
   const c = props.chart
   if (!canDrill.value) return
-  const label = (c.labels || [])[dataIndex]
-  if (label === undefined) return
+  const label = labelOverride ?? (c.labels || [])[dataIndex]
+  if (label === undefined || label === null) return
   const s = (c.series || [])[seriesIndex]
   emit('drill', {
     xCol: c.x_col,
@@ -376,7 +466,7 @@ function emitDrill(dataIndex, seriesIndex) {
 // 饼图用 echarts 原生 click：扇区命中本身就准
 function onChartClick(p) {
   if (localType.value !== 'pie') return
-  emitDrill(p.dataIndex, p.seriesIndex)
+  emitDrill(p.dataIndex, p.seriesIndex, p.name)
 }
 
 // 柱状/折线改成「点绘图区就近选中」：
@@ -457,6 +547,7 @@ onMounted(async () => {
     chartWidth.value = smallEl.value.clientWidth || 1000
     smallChart = echarts.init(smallEl.value)
     smallChart.on('click', onChartClick)
+    smallChart.on('legendselectchanged', p => { legendSel = p.selected || {} })
     smallEl.value.addEventListener('click', onCanvasClick)
   }
   render()
@@ -474,6 +565,7 @@ onBeforeUnmount(() => {
 watch(() => props.chart, async () => {
   localType.value = props.chart?.type || 'bar'
   labelsOn.value = defaultLabelsOn(props.chart)
+  legendSel = {}   // 换了一张图，上一张的图例隐藏状态不能带过来
   await nextTick()
   relayout()
 })
@@ -489,6 +581,7 @@ watch(zoom, async v => {
       bigChart?.dispose()
       bigChart = echarts.init(bigEl.value)
       bigChart.on('click', onChartClick)
+      bigChart.on('legendselectchanged', p => { legendSel = p.selected || {} })
       bigEl.value.addEventListener('click', ev => onCanvasClick(ev, bigChart, bigEl.value))
       bigChart.setOption(option(true), true)
       applyHighlight(bigChart)
