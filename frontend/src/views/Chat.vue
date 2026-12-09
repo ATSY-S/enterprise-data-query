@@ -62,6 +62,10 @@
               结果超过单次返回上限，已截断为前 {{ m.result.row_count }} 行（共 {{ m.result.total_rows }} 行）。请加时间或维度条件缩小范围。
             </div>
             <ChartView v-if="m.result.chart?.available" :chart="m.result.chart" />
+            <!-- 不出图的时候要说清原因，否则用户以为系统坏了 -->
+            <div v-else-if="m.result.chart && !m.result.chart.kpi" class="chart-skip">
+              未出图：{{ m.result.chart.reason }}
+            </div>
             <el-button v-if="m.result.export_path" size="small" style="margin-top:8px" @click="download(m.result.export_path)">下载 Excel</el-button>
             <!-- 结果反馈：没用的那条（问题+SQL+一句话原因）会进负样本，用来补语义层和评测集 -->
             <div v-if="canRate(m.result)" class="fb">
@@ -215,7 +219,7 @@ const NOT_A_QUANTITY = /(^id$|_id$|_no$|_code$|_sn$|year|month|day|date|time|pho
 // 比率列：核销率/增长率这类，库里按 0~1 存，直接显示 0.583 不好读。
 // 只在「标签像比率 + 整列绝对值都 ≤ 1」时才转百分比；
 // 模型若自己写了 *100（值会 > 1），条件不成立，原样显示 —— 不猜单位。
-const PERCENT_HINT = /率|占比|比例/
+const PERCENT_HINT = /率|占比|比例|pct|percent|ratio/i
 
 function isNumeric(v) {
   if (typeof v === 'number') return Number.isFinite(v)
@@ -240,8 +244,10 @@ function classifyColumns(d) {
     const asNum = nums.map(Number)
     const looksRatio = PERCENT_HINT.test(d.column_labels?.[c] || c)
     if (looksRatio) {
-      // 比率列：0~1 转百分比，否则原样（已乘过 100 的值加千分位会变成「1,234.5」）
+      // 0~1 → 乘 100 加 %；1~100 说明模型已经乘过 100，只补个 % 不再放大；
+      // 再大就不是比率了（可能是金额），原样显示
       if (asNum.every(v => Math.abs(v) <= 1)) kinds[c] = 'percent'
+      else if (asNum.every(v => Math.abs(v) <= 100)) kinds[c] = 'percent100'
       continue
     }
     kinds[c] = 'number'
@@ -263,6 +269,8 @@ function percentOf(v) {
 
 function cellText(v, kind) {
   if (kind === 'percent') return percentOf(v)
+  // 已经是百分数（24.21）的比率列，只补单位，不再乘 100
+  if (kind === 'percent100') return fmt(Number(v)) + '%'
   return kind ? fmt(Number(v)) : String(v)
 }
 
@@ -345,6 +353,9 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
 table.data th { cursor: pointer; user-select: none; }
 table.data th:hover { color: var(--brand); }
 .sort-mark { font-size: 9px; margin-left: 3px; color: var(--brand); }
+/* 不出图时的说明：灰底小字，位置就在原本该放图的地方，不打断阅读 */
+.chart-skip { margin-top: 10px; padding: 8px 10px; font-size: 11px; color: #6b7280;
+              background: #f8fafc; border: 1px dashed var(--border); border-radius: 6px; }
 /* 结果反馈条：放在结果末尾，看完表格/图表再判断，不打断读结果 */
 .fb { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--border); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .fb-ask { font-size: 12px; color: var(--muted); }

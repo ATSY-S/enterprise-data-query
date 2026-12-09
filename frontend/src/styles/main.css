@@ -60,7 +60,9 @@ body { font-family: -apple-system, 'Microsoft YaHei', 'PingFang SC', sans-serif;
 .msg .avatar { width:32px;height:32px;border-radius:8px;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600; }
 .msg.user .avatar { background:#dbeafe;color:#1d4ed8; }
 .msg.ai .avatar { background:var(--brand);color:#fff; }
-.msg .body { max-width: 900px; background:#f9fafb; border:1px solid var(--border); border-radius:10px; padding:14px 16px; font-size:13px; line-height:1.75; }
+.msg .body { max-width: 1120px; background:#f9fafb; border:1px solid var(--border); border-radius:10px; padding:14px 16px; font-size:13px; line-height:1.75; }
+/* AI 侧承载表格与图表，撑满可用宽度才对得起 2K 屏；用户气泡保持内容宽度 */
+.msg.ai .body { flex: 1; min-width: 0; }
 .msg.user .body { background:#eff6ff;border-color:#dbeafe; }
 .msg .meta { font-size:11px; color:#9ca3af; margin-top:8px; display:flex;gap:14px;flex-wrap:wrap; }
 .sql-block { background:#0f172a;color:#a5f3fc;border-radius:8px;padding:12px 14px;font-family:Consolas,monospace;font-size:12px;margin-top:10px;overflow-x:auto;white-space:pre-wrap; }

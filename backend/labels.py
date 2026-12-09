@@ -55,6 +55,44 @@ _MEASURES = {
 _AVG_MEASURES = {'orders.actual_amount': '客单价'}
 
 AGG_NAMES = {'sum': '合计', 'avg': '平均值', 'count': '数量', 'max': '最大值', 'min': '最小值'}
+
+# 模型自造的组合别名（sales_pct、category_sales、total_verify_count…）字典里没有，
+# 逐词素翻译一遍总比把 snake_case 原样丢到界面上强。
+_TOKENS = {
+    'sales': '销售额', 'sale': '销售额', 'amount': '金额', 'amt': '金额',
+    'pct': '占比', 'percent': '占比', 'ratio': '占比', 'rate': '率',
+    'total': '总', 'sum': '合计', 'avg': '平均', 'mean': '平均',
+    'count': '数量', 'cnt': '数量', 'qty': '数量', 'quantity': '数量',
+    'num': '数量', 'max': '最大', 'min': '最小', 'diff': '差值',
+    'category': '品类', 'cat': '品类', 'product': '商品', 'store': '门店',
+    'customer': '客户', 'employee': '员工', 'activity': '活动',
+    'month': '月份', 'year': '年份', 'day': '日期', 'date': '日期',
+    'region': '地区', 'city': '城市', 'channel': '渠道', 'status': '状态',
+    'revenue': '营收', 'profit': '利润', 'cost': '成本', 'price': '价格',
+    'order': '订单', 'value': '值', 'level': '等级', 'name': '名称',
+    'verify': '核销', 'receive': '发券', 'coupon': '优惠券', 'budget': '预算',
+    'gmv': '成交总额', 'aov': '客单价', 'growth': '增长',
+}
+_TOKEN_RE = re.compile(r'^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$')
+
+
+def _tokenize_label(key: str):
+    """sales_pct → 销售额占比；任一词素不认识就放弃，避免拼出半中半英的怪名字。"""
+    if not _TOKEN_RE.match(key):
+        return None
+    parts, unknown = [], 0
+    for tok in key.split('_'):
+        if tok.isdigit():
+            continue
+        zh = _TOKENS.get(tok) or FIELD_LABELS.get(tok)
+        if zh is None:
+            unknown += 1
+            parts.append(tok)
+        else:
+            parts.append(zh)
+    if unknown or not parts:
+        return None
+    return ''.join(parts)
 _AGG_RE = re.compile(r'^(sum|avg|count|max|min)\s*\(\s*(?:(\w+)\.)?(\w+)\s*\)$')
 _ROUND_RE = re.compile(r'^round\s*\(\s*(.+?)\s*(?:,\s*\d+\s*)?\)$')
 
@@ -90,8 +128,13 @@ def label_of(col: str) -> str:
         return inner if inner.endswith(suffix) else inner + suffix
     for suffix, name in _SUFFIXES:
         if key.endswith(suffix):
-            base = FIELD_LABELS.get(key[:-len(suffix)], key[:-len(suffix)])
+            stem = key[:-len(suffix)]
+            base = FIELD_LABELS.get(stem) or _tokenize_label(stem) or stem
             return base + name
+    # 字典里没有的自造组合别名（sales_pct / category_sales）逐词素翻译
+    guess = _tokenize_label(key)
+    if guess:
+        return guess
     return col
 
 

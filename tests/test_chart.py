@@ -104,3 +104,72 @@ def test_aggregate_expression_labels():
     assert label_of('AVG(orders.actual_amount)') == '客单价'
     assert label_of('SUM(order_items.quantity)') == '销量'
     assert label_of('COUNT(DISTINCT orders.id)') == '订单量（去重）'
+
+
+# ---------------------------------------------------------------------------
+# 语义判定：这三条是真实截图里发现的「图看着有、但毫无意义」的场景
+# ---------------------------------------------------------------------------
+
+def test_id_columns_are_not_measures():
+    """订单号/客户编号存成数字也不能当指标画柱状图（明细清单不出图）。"""
+    rows = [{'order_id': 18604 + i, 'customer_id': 445 + i, 'store_id': 10 + i,
+             'order_no': f'SO20251230{i:06d}', 'actual_amount': 2652 - i * 10}
+            for i in range(10)]
+    c = build_chart(rows, ['order_id', 'customer_id', 'store_id', 'order_no', 'actual_amount'],
+                    '列出最近的10笔订单')
+    assert c['available'] is False
+    assert '明细数据' in c['reason'] or '只有编号' in c['reason']
+
+
+def test_only_id_columns_no_chart():
+    rows = [{'order_id': 1, 'customer_id': 2}, {'order_id': 3, 'customer_id': 4}]
+    c = build_chart(rows, ['order_id', 'customer_id'], '明细')
+    assert c['available'] is False
+    assert '编号' in c['reason']
+
+
+def test_two_dimensions_pivot_into_series():
+    """月份 × 品类 × 销售额 的长表要透视成多系列，否则趋势全糊成一条线。"""
+    rows = [{'月份': f'2025-{m:02d}', '品类': cat, '销售额': m * 1000 + i * 100}
+            for m in range(1, 13) for i, cat in enumerate(['电子', '服装', '家居'])]
+    c = build_chart(rows, ['月份', '品类', '销售额'], '2025年各品类月度销售额趋势，画折线图', hint='趋势')
+    assert c['available'] is True
+    assert c['type'] == 'line'
+    assert len(c['series']) == 3
+    assert len(c['labels']) == 12
+    assert c['pivot_by'] == '品类'
+    assert c['x_name'] == '月份'
+    assert c['labels'] == sorted(c['labels'])
+
+
+def test_too_many_series_falls_back_to_aggregate():
+    """系列超过上限时按 x 汇总，并在 note 里说明做了什么，不能悄悄改语义。"""
+    rows = [{'地区': f'R{i % 3}', '门店': f'S{j}', '销售额': j * 10}
+            for i in range(10) for j in range(12)]
+    c = build_chart(rows, ['地区', '门店', '销售额'], '各门店销售额')
+    assert c['available'] is True
+    assert len(c['series']) == 1
+    assert '汇总' in c['note']
+
+
+def test_title_drops_chart_instruction():
+    c = build_chart([{'地区': '华东', '销售额': 2}, {'地区': '华南', '销售额': 1}],
+                    ['地区', '销售额'], '2025年月度销售额趋势，画折线图', hint='趋势')
+    assert '画' not in c['title']
+    assert c['title'].startswith('2025年月度销售额趋势')
+
+
+def test_unit_inferred():
+    assert build_chart([{'地区': 'A', '销售额': 2}, {'地区': 'B', '销售额': 1}],
+                       ['地区', '销售额'], 'x')['unit'] == '元'
+    assert build_chart([{'活动': 'A', '核销率': 0.8}, {'活动': 'B', '核销率': 0.6}],
+                       ['活动', '核销率'], 'x')['unit'] == '%'
+    assert build_chart([{'地区': 'A', '数量': 2}, {'地区': 'B', '数量': 1}],
+                       ['地区', '数量'], 'x')['unit'] is None
+
+
+def test_unknown_english_alias_gets_chinese():
+    from labels import label_of
+    assert label_of('sales_pct') == '销售额占比'
+    assert label_of('category_sales') == '品类销售额'
+    assert label_of('unknown_col') == 'unknown_col'
