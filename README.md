@@ -27,9 +27,15 @@ npm install
 npm run dev
 ```
 
-**一键启动（Windows）**：双击 `start.bat`，自动开两个窗口起前后端并打开浏览器；Python 不在 PATH 时先 `set PYTHON=...\python.exe`。
+**一键启动（Windows，日常就用这个）**：双击 `start.bat`。
 
-**演示前自检**：服务起来后跑 `python scripts/smoke.py`，9 项检查（存活、401、登录、表规模、语义层转 SQL、执行+图表+导出、留痕、词典）全绿再讲。
+- 它会优先用项目内的 `.venv`，没有 `.venv` 才退回系统 `python`；
+- 已经在跑时不会重复起进程，只打开浏览器；
+- 缺依赖会直接提示该敲哪条 `pip install`，不会不明不白地闪退。
+
+想手动起也行，等价命令就是上面第 4、5 步（后端用 `.venv\Scripts\python.exe -m uvicorn ...`）。
+
+**演示前自检**：服务起来后跑 `.venv\Scripts\python scripts\smoke.py`，10 项检查（存活、401、登录、表规模、语义层转 SQL、执行+图表+导出、留痕、词典、反馈打点）全绿再讲。
 
 浏览器打开 http://127.0.0.1:8601，用演示账号登录：- 管理员 `admin / admin123`（可导入数据、审批申请、看全部历史）
 - 普通用户 `user / user123`（可查询、可提交导入申请、只看自己的历史）

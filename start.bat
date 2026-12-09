@@ -1,23 +1,91 @@
 @echo off
-rem ä¸€é”®å¯åŠ¨ï¼šåç«¯ 8600 + å‰ç«¯ 8601ï¼Œå¹¶æ‰“å¼€æµè§ˆå™¨ã€‚
-rem ä¾èµ–ï¼šPythonï¼ˆå·²è£… requirements.txtï¼‰ã€Nodeï¼ˆfrontend å·² npm installï¼‰ã€‚
-rem è‹¥ Python ä¸åœ¨ PATHï¼Œå…ˆè®¾ PYTHON ç¯å¢ƒå˜é‡æŒ‡å‘è§£é‡Šå™¨ï¼Œä¾‹å¦‚ï¼š
-rem   set PYTHON=C:\path\to\venv\Scripts\python.exe
+rem ===========================================================================
+rem  ÆóÒµÊı¾İÖÇÄÜ²éÑ¯ÏµÍ³ - Ò»¼üÆô¶¯£¨ºó¶Ë 8600 + Ç°¶Ë 8601£©
+rem
+rem  Ë«»÷±¾ÎÄ¼ş¼´¿É¡£ÒÑ¾­ÔÚÅÜµÄ»°£¬ËüÖ»´ò¿ªä¯ÀÀÆ÷£¬²»»áÖØ¸´Æğ½ø³Ì¡£
+rem  ÊÖ¶¯Æô¶¯£¨µÈ¼Û£©£º
+rem    backend Ä¿Â¼£º ..\.venv\Scripts\python.exe -m uvicorn api:app --host 127.0.0.1 --port 8600
+rem    frontend Ä¿Â¼£ºnpm run dev
+rem ===========================================================================
 setlocal
 cd /d "%~dp0"
-if not defined PYTHON set PYTHON=python
 
-echo [1/3] å¯åŠ¨åç«¯ http://127.0.0.1:8600
-start "DataQuery-backend" cmd /k "cd /d %~dp0backend && %PYTHON% -m uvicorn api:app --host 127.0.0.1 --port 8600"
+echo ============================================================
+echo   ÆóÒµÊı¾İÖÇÄÜ²éÑ¯ÏµÍ³  v0.9.0
+echo   ½çÃæ http://127.0.0.1:8601    ½Ó¿Ú http://127.0.0.1:8600
+echo ============================================================
+echo.
 
-echo [2/3] å¯åŠ¨å‰ç«¯ http://127.0.0.1:8601
-start "DataQuery-frontend" cmd /k "cd /d %~dp0frontend && npm run dev"
+rem ---------- 0. ÒÑ¾­ÔÚÅÜ¾Í±ğÖØ¸´Æğ ----------
+netstat -ano | findstr /c:":8601" | findstr /c:"LISTENING" >nul 2>&1
+if not errorlevel 1 goto already
 
-echo [3/3] ç­‰å¾…ç«¯å£å°±ç»ªåæ‰“å¼€æµè§ˆå™¨ï¼ˆçº¦ 6 ç§’ï¼‰
-timeout /t 6 >nul
+rem ---------- 1. Ñ¡½âÊÍÆ÷£ºÓÅÏÈÏîÄ¿ÄÚ .venv ----------
+set "PYREL=python"
+if exist "%~dp0.venv\Scripts\python.exe" set "PYREL=..\.venv\Scripts\python.exe"
+
+if "%PYREL%"=="python" goto chk_sys
+"%~dp0.venv\Scripts\python.exe" -c "import fastapi, uvicorn" >nul 2>&1
+goto chk_res
+:chk_sys
+python -c "import fastapi, uvicorn" >nul 2>&1
+:chk_res
+if not errorlevel 1 goto env_ok
+
+echo [´íÎó] µ±Ç° Python »·¾³È±ÉÙÒÀÀµ£¬ºó¶ËÆğ²»À´¡£
+echo.
+echo   ÔÚÏîÄ¿¸ùÄ¿Â¼Ö´ĞĞÒ»´Î£º
+echo     .venv\Scripts\python.exe -m pip install -r requirements.txt
+echo.
+echo   Èç¹ûÁ¬ .venv ¶¼Ã»ÓĞ£¬ÏÈ½¨»·¾³ÔÙ×°ÒÀÀµ£º
+echo     python -m venv .venv
+echo.
+pause
+exit /b 1
+
+:env_ok
+echo [1/3] Python »·¾³£º%PYREL%
+
+rem ---------- 2. Ç°¶ËÒÀÀµÖ»×°Ò»´Î ----------
+if exist "%~dp0frontend\node_modules" goto has_nm
+echo [×¼±¸] Ê×´ÎÔËĞĞ£¬°²×°Ç°¶ËÒÀÀµ£¨Ô¼ 1-2 ·ÖÖÓ£¬Ö»×öÒ»´Î£©...
+pushd "%~dp0frontend"
+call npm install
+popd
+:has_nm
+
+rem ---------- 3. ÆğÁ½¸ö·şÎñ£¬¸÷×ÔÒ»¸ö´°¿Ú ----------
+echo [2/3] Æô¶¯ºó¶Ë http://127.0.0.1:8600
+start "DataQuery-backend" /d "%~dp0backend" cmd /k "%PYREL% -m uvicorn api:app --host 127.0.0.1 --port 8600"
+
+echo [3/3] Æô¶¯Ç°¶Ë http://127.0.0.1:8601
+start "DataQuery-frontend" /d "%~dp0frontend" cmd /k "npm run dev"
+
+rem ---------- 4. µÈÇ°¶Ë¼àÌıÔÙ¿ªä¯ÀÀÆ÷ ----------
+set /a n=0
+:wait
+netstat -ano | findstr /c:":8601" | findstr /c:"LISTENING" >nul 2>&1
+if not errorlevel 1 goto open
+set /a n+=1
+if %n% lss 40 goto wait_more
+echo [ÌáÊ¾] Ç°¶Ë»¹Ã»ÆğÀ´£¬Çë¿´Ò»ÑÛ DataQuery-frontend ´°¿ÚÀïµÄ±¨´í¡£
+goto open
+:wait_more
+ping -n 2 127.0.0.1 >nul
+goto wait
+
+:open
+start "" http://127.0.0.1:8601
+echo.
+echo Á½¸ö´°¿Ú¸÷ÅÜÒ»¸ö·şÎñ£¬¹Ø±Õ´°¿Ú¼´Í£Ö¹¡£
+echo ÏëÏÈ×Ô¼ìÒ»±é£º.venv\Scripts\python.exe scripts\smoke.py
+goto done
+
+:already
+echo [Ìø¹ı] ·şÎñÒÑ¾­ÔÚÔËĞĞ£¬Ö±½Ó´ò¿ªä¯ÀÀÆ÷¡£
 start "" http://127.0.0.1:8601
 
+:done
 echo.
-echo ä¸¤ä¸ªçª—å£å„è‡ªè·‘ä¸€ä¸ªæœåŠ¡ï¼Œå…³é—­çª—å£å³åœæ­¢ã€‚
-echo æƒ³å…ˆè‡ªæ£€ä¸€éï¼š%PYTHON% scripts\smoke.py
+pause
 endlocal
