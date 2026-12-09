@@ -32,6 +32,12 @@ NOT_A_MEASURE = re.compile(
     r'(^id$|_id$|_no$|_code$|_sn$|^year$|^month$|^day$|_date$|^date$|'
     r'_time$|^time$|phone|_level$|^level$)', re.I)
 
+# 时间维度：按月份/日期分组出来的结果，每行一个月，本身就是汇总，
+# 不能因为“逐行不重复”就当成明细清单退回表格（「各月份销售额」曾被这样判掉）
+TIME_NAME = re.compile(
+    r'(^year$|^month$|^day$|^quarter$|^week$|_date$|^date$|_time$|^time$|'
+    r'月份|日期|年份|季度|年度|周次|年月)', re.I)
+
 # 指标单位：x 轴名后面直接标出来，读者不用猜“这个 250 万是元还是件”
 _UNIT_RULES = [
     ('%', ('率', '占比', '比例', '比率', 'pct', 'percent', 'ratio')),
@@ -156,6 +162,10 @@ def build_chart(rows: list, columns: list, title: str = '查询结果', hint: st
     for d in dims:
         uniq = df[d].nunique(dropna=True)
         if len(df) < 5 or uniq < len(df) * 0.8:
+            continue
+        # 时间列作废这条判定：24 个月分组出来的 24 行，每行都是一个月度合计，
+        # 拿它当“一笔一笔的记录”退成表格，就把最该出图的结果挡掉了
+        if TIME_NAME.search(str(d)) or _is_time_labels([_fmt(v) for v in df[d]]):
             continue
         if NOT_A_MEASURE.search(str(d)) or _looks_like_code(df[d]):
             return {'available': False,

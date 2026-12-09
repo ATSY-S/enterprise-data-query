@@ -6,7 +6,7 @@
         <span v-if="chart.pivot_by" class="chart-sub">按{{ chart.pivot_by }}分系列</span>
       </div>
       <div class="chart-actions">
-        <el-radio-group v-model="localType" size="small" @change="render">
+        <el-radio-group v-model="localType" size="small" @change="relayout">
           <el-radio-button value="bar">柱状</el-radio-button>
           <el-radio-button value="line">折线</el-radio-button>
           <el-radio-button value="pie">饼图</el-radio-button>
@@ -21,6 +21,7 @@
     <div ref="smallEl" class="chart-small" :style="{ height: smallHeight + 'px' }"></div>
     <div v-if="chart.note" class="chart-note">{{ chart.note }}</div>
     <div class="chart-tip">
+      <span v-if="labelHint" class="tip-warn">{{ labelHint }} · </span>
       {{ canDrill ? '点击柱子/折线点可筛选下方表格 · ' : '' }}悬停查看数值 · 点图例可隐藏系列 · 放大后可滚轮缩放
     </div>
 
@@ -63,6 +64,8 @@ const localType = ref(props.chart?.type || 'bar')
 const labelsOn = ref(defaultLabelsOn(props.chart))
 let smallChart = null
 let bigChart = null
+// 画布实际宽度，用来判断每根柱子还剩多少像素放标签
+const chartWidth = ref(1000)
 
 // 9 色分类板：色相间距拉开，系列到 8 个也不会撞色；
 // 前两色（蓝、青）是本系统的品牌色，单系列柱状图落到蓝色上
@@ -82,12 +85,7 @@ const canDrill = computed(() => !!props.chart?.x_col)
 
 // 多系列折线开数值标签时要给末端标签腾纵向空间：
 // 340px 高时 42.8万 与 35.4万 会挨在一起，被自动隐藏掉一个
-const smallHeight = computed(() => {
-  const c = props.chart
-  const endLabel = localType.value === 'line' && labelsOn.value
-    && (c?.series || []).length > 1 && (c?.labels || []).length > 8
-  return endLabel ? 420 : 340
-})
+const smallHeight = computed(() => (labelPlan() === 'end' ? 420 : 340))
 
 const thousands = v => (typeof v === 'number' ? v.toLocaleString('zh-CN', { maximumFractionDigits: 2 }) : v)
 const percent = v => (typeof v === 'number' ? Math.round(v * 1000) / 10 + '%' : v)
@@ -100,25 +98,56 @@ const compact = v => {
   return thousands(v)
 }
 
-// 默认只在“单系列且类别不多”时标数值（这种情况标上去是加分）；
+// 默认只在“单系列”时标数值：单系列每根柱能分到足够宽，标上去是加分；
 // 多系列默认关掉，用户点开关才显示，避免 4 条线 × 12 个月糊成一团。
+// 折线例外——趋势图上一串数字会打断线的走向，12 个月以上默认不标。
 function defaultLabelsOn(chart) {
-  return (chart?.series || []).length === 1 && (chart?.labels || []).length <= 8
+  if ((chart?.series || []).length !== 1) return false
+  const n = (chart?.labels || []).length
+  if ((chart?.type || 'bar') === 'line') return n <= 8
+  return n <= 40
 }
 
-function labelConf(type, ratio, multi, color = '#4b5563') {
-  if (!labelsOn.value) return { show: false }
+// 标签放不下就别硬放。先算每个数据点平均能占多少像素：
+// 一张 1000px 的图画 4 系列 × 24 个月 = 96 个点，每根柱只剩 10px，
+// 10px 里塞「113万」只会互相压成一片灰，比不标更难看。
+//   all  → 逐点标注
+//   peak → 每个系列只标自己的最高点（散在不同月份，不会打架，还保留了量级）
+//   end  → 多系列折线只标线尾
+//   off  → 用户关掉了
+function labelPlan() {
+  if (!labelsOn.value) return 'off'
+  const labels = props.chart?.labels || []
+  const series = props.chart?.series || []
+  // 单系列怎么标都只有一个数，密了让 echarts 自己藏掉放不下的
+  if (series.length <= 1) return 'all'
+  const pts = labels.length * series.length
+  if (localType.value === 'line' && pts > 40) return 'end'
+  const pxPerPoint = (chartWidth.value || 1000) / Math.max(pts, 1)
+  return pts <= 40 && pxPerPoint >= 26 ? 'all' : 'peak'
+}
+const labelHint = computed(() => (labelPlan() === 'peak'
+  ? '数据点较密，数值标签只标各系列最高点'
+  : ''))
+
+function labelConf(type, ratio, multi, color = '#4b5563', peakIdx = -1, plan = 'all') {
+  if (plan === 'off') return { show: false }
   const fmt = p => (ratio ? percent(p.value) : compact(p.value))
   // 多系列折线有 12 个月 × 4 条线，逐点标必然叠字（echarts 的 hideOverlap 只管
   // 同一系列内部）。这类图只标每条线最后一个点 —— 既看出每条线的量级，又不糊。
-  if (type === 'line' && multi && (props.chart?.labels || []).length > 8) {
-    const last = (props.chart.labels || []).length - 1
+  if (plan === 'end') {
+    const last = (props.chart?.labels || []).length - 1
     // 末端标签用系列色 + 加粗：错开之后仍能一眼认出这是哪条线
     // 两条线取值接近时末端标签会挨着，加白色描边（halo）保证压在一起也能读
     return { show: true, position: 'right', distance: 7, fontSize: 9, fontWeight: 600,
              align: 'left', verticalAlign: 'middle', color,
              textBorderColor: '#ffffff', textBorderWidth: 2.5,
              formatter: p => (p.dataIndex === last ? fmt(p) : '') }
+  }
+  if (plan === 'peak') {
+    return { show: true, position: 'top', distance: 5, fontSize: 9.5, fontWeight: 600,
+             color: '#334155', textBorderColor: '#ffffff', textBorderWidth: 2.5,
+             formatter: p => (p.dataIndex === peakIdx ? fmt(p) : '') }
   }
   return { show: true, position: 'top', distance: 4, fontSize: 10, color: '#4b5563',
            formatter: fmt }
@@ -132,8 +161,18 @@ function option(big = false) {
   const multi = (c.series || []).length > 1
   const yName = c.y_name ? c.y_name + (c.unit ? `（${c.unit}）` : '') : ''
   const total = (c.series || []).reduce((s, x) => s + (x.data || []).reduce((a, b) => a + (b || 0), 0), 0)
+  const plan = labelPlan()
   // 多系列折线的数值标在线尾右侧，得给它留出位置，不然被裁掉
-  const endLabel = type === 'line' && multi && labelsOn.value && (c.labels || []).length > 8
+  const endLabel = plan === 'end'
+  // peak 模式：先算出每个系列自己的最高点位置，只给那一个点开标签
+  const peakIdx = (c.series || []).map(s => {
+    let idx = -1, best = -Infinity
+    for (let i = 0; i < (s.data || []).length; i++) {
+      const v = s.data[i]
+      if (typeof v === 'number' && v > best) { best = v; idx = i }
+    }
+    return idx
+  })
 
   const base = {
     color: PALETTE,
@@ -197,23 +236,33 @@ function option(big = false) {
     },
     dataZoom: hasZoom ? [
       { type: 'inside', start: 0, end: 100 },
-      { type: 'slider', height: 14, bottom: 4, borderColor: '#e5e7eb',
-        fillerColor: 'rgba(37,99,235,.12)', handleSize: 14,
-        handleStyle: { color: '#2563eb' }, textStyle: { color: '#9ca3af', fontSize: 10 } },
+      // 悬浮滑块：细长、无边框、末端是两个小白手柄。
+      // 默认的 14px 蓝把手 + 灰边框在浅色卡片里像贴了块胶布，压得住整张图的清爽。
+      { type: 'slider', height: 16, bottom: 6, borderColor: 'transparent',
+        backgroundColor: '#f6f8fb', fillerColor: 'rgba(37,99,235,.10)',
+        handleSize: 12, showDetail: false, brushSelect: false,
+        handleStyle: { color: '#ffffff', borderColor: '#bcd0ea', borderWidth: 1,
+                       shadowBlur: 3, shadowColor: 'rgba(37,99,235,.25)' },
+        dataBackground: { lineStyle: { color: '#dde5f0' }, areaStyle: { color: '#f1f5fa' } },
+        selectedDataBackground: { lineStyle: { color: '#9db9ee' },
+                                  areaStyle: { color: 'rgba(37,99,235,.08)' } },
+        textStyle: { color: '#9ca3af', fontSize: 9 } },
     ] : [],
     series: c.series.map((s, si) => ({
       name: s.name, type, data: s.data, barCategoryGap: '35%',
-      barMaxWidth: 96, smooth: type === 'line', showSymbol: c.labels.length < 20,
-      symbolSize: 6, lineStyle: { width: 2 },
+      // 折线的数值标签是画在折点上的：关掉折点，标签跟着一起没（12 个月以上
+      // 默认藏折点是为了线条干净，但线尾标签需要它，必须开回来）
+      barMaxWidth: 96, smooth: type === 'line',
+      showSymbol: plan === 'end' || c.labels.length < 20,
+      symbolSize: plan === 'end' ? 4 : 6, lineStyle: { width: 2 },
       itemStyle: { borderRadius: type === 'bar' ? [4, 4, 0, 0] : 0 },
       // 面积填充只给单系列：4 条线各铺一层，下半张图就成调色盘了
       areaStyle: type === 'line' && !multi ? { opacity: 0.08 } : undefined,
-      label: labelConf(type, ratio, multi, PALETTE[si % PALETTE.length]),
-      // 多系列 / 类别多的时候标签一定打架，交给 echarts 自动隐藏压不下的那几个，
-      // 而不是硬挤成一团黑点
-      // 末端标签是「每条线一个」，不该被隐藏（隐藏了就少一条线的读数），
-      // 靠白色描边保证挨着也能读；逐点标签才需要 hideOverlap 挡重叠
-      labelLayout: { hideOverlap: !endLabel },
+      label: labelConf(type, ratio, multi, PALETTE[si % PALETTE.length], peakIdx[si], plan),
+      // all 模式标签会打架，交给 echarts 隐藏压不下的那几个，而不是硬挤成一团黑点。
+      // end / peak 模式每个系列只有一两个标签，藏掉就等于丢读数，所以放开；
+      // 靠白色描边保证压在一起也能读
+      labelLayout: { hideOverlap: plan === 'all' },
       // 下钻选中态：选中项描边加粗，其余照常显示（不用 highlight，
       // 那会把整张图的坐标轴和其余柱子一起压暗，像蒙了层灰）
       selectedMode: 'single',
@@ -379,6 +428,14 @@ function applyHighlight(inst) {
 
 function toggleLabels() {
   labelsOn.value = !labelsOn.value
+  relayout()
+}
+
+// 画布高度是 style 绑定的，echarts 不会自己跟着变；
+// 必须在 DOM 高度落定之后再 resize，否则图还是按旧高度画。
+async function relayout() {
+  await nextTick()
+  smallChart?.resize()
   render()
 }
 
@@ -397,6 +454,7 @@ function render() {
 onMounted(async () => {
   await nextTick()
   if (smallEl.value) {
+    chartWidth.value = smallEl.value.clientWidth || 1000
     smallChart = echarts.init(smallEl.value)
     smallChart.on('click', onChartClick)
     smallEl.value.addEventListener('click', onCanvasClick)
@@ -404,7 +462,10 @@ onMounted(async () => {
   render()
   window.addEventListener('resize', resize)
 })
-function resize() { smallChart?.resize(); bigChart?.resize() }
+function resize() {
+  chartWidth.value = smallEl.value?.clientWidth || chartWidth.value
+  smallChart?.resize(); bigChart?.resize()
+}
 onBeforeUnmount(() => {
   window.removeEventListener('resize', resize)
   smallEl.value?.removeEventListener('click', onCanvasClick)
@@ -414,11 +475,13 @@ watch(() => props.chart, async () => {
   localType.value = props.chart?.type || 'bar'
   labelsOn.value = defaultLabelsOn(props.chart)
   await nextTick()
-  render()
+  relayout()
 })
 watch(() => props.drill, () => { applyHighlight(smallChart); applyHighlight(bigChart) })
 // 开关数值标签会让画布变高，echarts 不会自动跟随容器，得手动 resize 一次
 watch(smallHeight, async () => { await nextTick(); smallChart?.resize() })
+// 画布宽度变了，每根柱能分到的像素就变了，标签策略（逐点 / 只标最高）可能跟着切
+watch(chartWidth, () => { nextTick().then(() => render()) })
 watch(zoom, async v => {
   if (v) {
     await nextTick()
@@ -446,4 +509,6 @@ watch(zoom, async v => {
 .chart-note { font-size: 11px; color: #b45309; background: #fffbeb; border: 1px solid #fde68a;
               border-radius: 6px; padding: 4px 8px; margin-top: 2px; }
 .chart-tip { font-size: 11px; color: #9ca3af; text-align: center; margin-top: 4px; }
+/* 标签被降级时的说明：不能和普通提示一个灰度，否则用户以为是废话 */
+.tip-warn { color: #b45309; }
 </style>

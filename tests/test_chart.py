@@ -89,6 +89,17 @@ def test_time_axis_still_draws_line():
     assert build_chart(rows, ['月份', '销售额'], '月度趋势', hint='趋势')['available'] is True
 
 
+def test_month_alias_not_treated_as_detail():
+    """SQL 别名是 month 的月度汇总：24 行、月份逐行不重复，但每行是一个月合计，
+    不是“一笔记录”，不能按明细退回表格（问「各月份销售额」曾被这样挡掉）。"""
+    rows = [{'month': f'2024-{m:02d}', 'sales': 100 + m} for m in range(1, 13)]
+    rows += [{'month': f'2025-{m:02d}', 'sales': 200 + m} for m in range(1, 13)]
+    c = build_chart(rows, ['month', 'sales'], '各月份的销售额分别是多少')
+    assert c['available'] is True, c.get('reason')
+    assert len(c['labels']) == 24
+    assert c['x_col'] == 'month'
+
+
 def test_three_series_cap():
     rows = [{'地区': '华东', 'a': 1, 'b': 2, 'c': 3, 'd': 4}]
     rows.append({'地区': '华南', 'a': 2, 'b': 3, 'c': 4, 'd': 5})
