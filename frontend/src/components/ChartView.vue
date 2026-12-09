@@ -11,13 +11,18 @@
           <el-radio-button value="line">折线</el-radio-button>
           <el-radio-button value="pie">饼图</el-radio-button>
         </el-radio-group>
+        <!-- 多系列默认不标数值（会糊），给一个开关让用户自己决定 -->
+        <el-button v-if="localType !== 'pie'" size="small"
+                   :type="labelsOn ? 'primary' : 'default'" @click="toggleLabels">数值标签</el-button>
         <el-button size="small" @click="zoom = true">放大</el-button>
         <el-button size="small" @click="download">下载 PNG</el-button>
       </div>
     </div>
-    <div ref="smallEl" class="chart-small"></div>
+    <div ref="smallEl" class="chart-small" :style="{ height: smallHeight + 'px' }"></div>
     <div v-if="chart.note" class="chart-note">{{ chart.note }}</div>
-    <div class="chart-tip">悬停查看数值 · 点击图例可隐藏系列 · 放大后可滚轮缩放</div>
+    <div class="chart-tip">
+      {{ canDrill ? '点击柱子/折线点可筛选下方表格 · ' : '' }}悬停查看数值 · 点图例可隐藏系列 · 放大后可滚轮缩放
+    </div>
 
     <el-dialog v-model="zoom" width="92%" top="4vh" :title="chart.title || '查询结果图表'"
                class="chart-dialog" destroy-on-close>
@@ -31,23 +36,31 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
 // 按需引入：只装本系统用得到的三种图与七个组件，
 // 整包 echarts 是 1.1MB，按需后约 1/3（PNG 导出依赖 CanvasRenderer）
 import * as echarts from 'echarts/core'
 import { BarChart, LineChart, PieChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent, LegendComponent, DataZoomComponent,
-         AxisPointerComponent, TitleComponent } from 'echarts/components'
+         AxisPointerComponent, TitleComponent, GraphicComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 
 echarts.use([BarChart, LineChart, PieChart, GridComponent, TooltipComponent, LegendComponent,
-             DataZoomComponent, AxisPointerComponent, TitleComponent, CanvasRenderer])
+             DataZoomComponent, AxisPointerComponent, TitleComponent, GraphicComponent,
+             CanvasRenderer])
 
-const props = defineProps({ chart: { type: Object, default: null } })
+const props = defineProps({
+  chart: { type: Object, default: null },
+  // 当前已下钻的维度（父组件持有），用来在图里回显选中态
+  drill: { type: Object, default: null },
+})
+const emit = defineEmits(['drill'])
 const smallEl = ref(null)
 const bigEl = ref(null)
 const zoom = ref(false)
 const localType = ref(props.chart?.type || 'bar')
+// 初值必须在这里算：watch 不带 immediate，等 watch 触发时首屏已经渲染完了
+const labelsOn = ref(defaultLabelsOn(props.chart))
 let smallChart = null
 let bigChart = null
 
@@ -64,6 +77,18 @@ function isRatio(chart) {
   return vals.length > 0 && vals.every(v => Math.abs(v) <= 1)
 }
 
+// 后端给了 x_col 才谈得上“点柱子回表筛行”；没有就说明是旧数据，别让用户点了没反应
+const canDrill = computed(() => !!props.chart?.x_col)
+
+// 多系列折线开数值标签时要给末端标签腾纵向空间：
+// 340px 高时 42.8万 与 35.4万 会挨在一起，被自动隐藏掉一个
+const smallHeight = computed(() => {
+  const c = props.chart
+  const endLabel = localType.value === 'line' && labelsOn.value
+    && (c?.series || []).length > 1 && (c?.labels || []).length > 8
+  return endLabel ? 420 : 340
+})
+
 const thousands = v => (typeof v === 'number' ? v.toLocaleString('zh-CN', { maximumFractionDigits: 2 }) : v)
 const percent = v => (typeof v === 'number' ? Math.round(v * 1000) / 10 + '%' : v)
 // 轴刻度和中心合计用压缩写法：13,054,219 → 1,305万
@@ -75,6 +100,30 @@ const compact = v => {
   return thousands(v)
 }
 
+// 默认只在“单系列且类别不多”时标数值（这种情况标上去是加分）；
+// 多系列默认关掉，用户点开关才显示，避免 4 条线 × 12 个月糊成一团。
+function defaultLabelsOn(chart) {
+  return (chart?.series || []).length === 1 && (chart?.labels || []).length <= 8
+}
+
+function labelConf(type, ratio, multi, color = '#4b5563') {
+  if (!labelsOn.value) return { show: false }
+  const fmt = p => (ratio ? percent(p.value) : compact(p.value))
+  // 多系列折线有 12 个月 × 4 条线，逐点标必然叠字（echarts 的 hideOverlap 只管
+  // 同一系列内部）。这类图只标每条线最后一个点 —— 既看出每条线的量级，又不糊。
+  if (type === 'line' && multi && (props.chart?.labels || []).length > 8) {
+    const last = (props.chart.labels || []).length - 1
+    // 末端标签用系列色 + 加粗：错开之后仍能一眼认出这是哪条线
+    // 两条线取值接近时末端标签会挨着，加白色描边（halo）保证压在一起也能读
+    return { show: true, position: 'right', distance: 7, fontSize: 9, fontWeight: 600,
+             align: 'left', verticalAlign: 'middle', color,
+             textBorderColor: '#ffffff', textBorderWidth: 2.5,
+             formatter: p => (p.dataIndex === last ? fmt(p) : '') }
+  }
+  return { show: true, position: 'top', distance: 4, fontSize: 10, color: '#4b5563',
+           formatter: fmt }
+}
+
 function option(big = false) {
   const c = props.chart
   const type = localType.value
@@ -83,6 +132,8 @@ function option(big = false) {
   const multi = (c.series || []).length > 1
   const yName = c.y_name ? c.y_name + (c.unit ? `（${c.unit}）` : '') : ''
   const total = (c.series || []).reduce((s, x) => s + (x.data || []).reduce((a, b) => a + (b || 0), 0), 0)
+  // 多系列折线的数值标在线尾右侧，得给它留出位置，不然被裁掉
+  const endLabel = type === 'line' && multi && labelsOn.value && (c.labels || []).length > 8
 
   const base = {
     color: PALETTE,
@@ -99,7 +150,8 @@ function option(big = false) {
     // 单系列不画图例：底部那一行只有“销售额”三个字，纯占地方
     legend: multi ? { top: 2, right: 4, icon: 'roundRect', itemWidth: 10, itemHeight: 8,
                        textStyle: { color: '#6b7280', fontSize: 11 }, type: 'scroll' } : { show: false },
-    grid: { left: 12, right: 20, top: multi ? 44 : 26, bottom: hasZoom ? 76 : 42, containLabel: true },
+    grid: { left: 12, right: endLabel ? 84 : 20, top: multi ? 44 : 26,
+            bottom: hasZoom ? 76 : 42, containLabel: true },
   }
   if (type === 'pie') {
     const name = c.series?.[0]?.name || '数值'
@@ -118,7 +170,8 @@ function option(big = false) {
         `${p.name}<br/>${name}：${thousands(p.value)}${c.unit === '%' ? '%' : ''}（${p.percent.toFixed(1)}%）` },
       series: [{
         name, type: 'pie', radius: big ? ['46%', '72%'] : ['42%', '70%'],
-        center: ['50%', '48%'],
+        center: ['50%', '48%'], selectedMode: 'single',
+        select: { itemStyle: { borderColor: '#1e3a8a', borderWidth: 3 } },
         itemStyle: { borderColor: '#fff', borderWidth: 2, borderRadius: 3 },
         label: { formatter: p => `${p.name}  ${p.percent.toFixed(1)}%`, fontSize: 11, color: '#374151' },
         labelLine: { length: 8, length2: 8, lineStyle: { color: '#cbd5e1' } },
@@ -148,60 +201,234 @@ function option(big = false) {
         fillerColor: 'rgba(37,99,235,.12)', handleSize: 14,
         handleStyle: { color: '#2563eb' }, textStyle: { color: '#9ca3af', fontSize: 10 } },
     ] : [],
-    series: c.series.map(s => ({
-      name: s.name, type, data: s.data, barCategoryGap: '38%',
-      barMaxWidth: 56, smooth: type === 'line', showSymbol: c.labels.length < 20,
+    series: c.series.map((s, si) => ({
+      name: s.name, type, data: s.data, barCategoryGap: '35%',
+      barMaxWidth: 96, smooth: type === 'line', showSymbol: c.labels.length < 20,
       symbolSize: 6, lineStyle: { width: 2 },
       itemStyle: { borderRadius: type === 'bar' ? [4, 4, 0, 0] : 0 },
-      areaStyle: type === 'line' ? { opacity: 0.08 } : undefined,
-      // 柱子不多时直接把数值标在柱顶，不用悬停才能读数
-      label: type === 'bar' && !multi && c.labels.length <= 8 ? {
-        show: true, position: 'top', fontSize: 11, color: '#4b5563',
-        formatter: p => ratio ? percent(p.value) : compact(p.value),
-      } : { show: false },
+      // 面积填充只给单系列：4 条线各铺一层，下半张图就成调色盘了
+      areaStyle: type === 'line' && !multi ? { opacity: 0.08 } : undefined,
+      label: labelConf(type, ratio, multi, PALETTE[si % PALETTE.length]),
+      // 多系列 / 类别多的时候标签一定打架，交给 echarts 自动隐藏压不下的那几个，
+      // 而不是硬挤成一团黑点
+      // 末端标签是「每条线一个」，不该被隐藏（隐藏了就少一条线的读数），
+      // 靠白色描边保证挨着也能读；逐点标签才需要 hideOverlap 挡重叠
+      labelLayout: { hideOverlap: !endLabel },
+      // 下钻选中态：选中项描边加粗，其余照常显示（不用 highlight，
+      // 那会把整张图的坐标轴和其余柱子一起压暗，像蒙了层灰）
+      selectedMode: 'single',
+      select: { itemStyle: { color: '#1e3a8a', borderColor: '#1e3a8a', borderWidth: 1 },
+                lineStyle: { width: 3 } },
     })),
   }
 }
 
-function render() {
-  if (!props.chart?.available) return
-  if (smallChart) smallChart.setOption(option(false), true)
-  if (zoom.value && bigChart) bigChart.setOption(option(true), true)
+// ---------- 导出 PNG：带标题、口径与数据来源 ----------
+function stamp() {
+  const d = new Date()
+  const p = n => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+
+// 导出用的 option：在画布顶部留出标题区，底部加水印来源。
+// 不复用界面上的实例是有原因的 —— 界面上那个可能被缩放滑到手边，
+// 导出的图应该给的是完整数据 + 完整图头。
+function exportOption() {
+  const c = props.chart
+  const o = option(false)
+  const multi = (c.series || []).length > 1
+  const meta = []
+  if (c.y_name) meta.push(c.y_name + (c.unit ? `（${c.unit}）` : ''))
+  if (c.pivot_by) meta.push('按' + c.pivot_by + '分系列')
+  if (c.total) meta.push(`共 ${c.total} 行`)
+
+  o.animation = false
+  o.series = (o.series || []).map(s => ({ ...s, animation: false }))
+  const head = [
+    { type: 'text', left: 26, top: 18, silent: true, z: 100,
+      style: { text: c.title || '查询结果图表', fontSize: 19, fontWeight: 600, fill: '#1a4d73' } },
+    { type: 'text', left: 26, top: 48, silent: true, z: 100,
+      style: { text: meta.join('　·　'), fontSize: 12, fill: '#9ca3af' } },
+    { type: 'text', right: 28, bottom: 10, silent: true, z: 100,
+      style: { text: `企业数据智能查询系统　·　${stamp()}`, fontSize: 11, fill: '#c9ced6' } },
+  ]
+  o.graphic = head
+
+  if (o.title) {   // 饼图：中心合计往下让，别跟图头撞
+    o.title = { ...o.title, top: '53%' }
+    o.series[0] = { ...o.series[0], center: ['50%', '55%'] }
+    return o
+  }
+  o.grid = { ...(o.grid || {}), top: multi ? 100 : 86, bottom: 54 }
+  if (o.legend && o.legend.show !== false) o.legend = { ...o.legend, top: 70 }
+  // 导出的图给完整数据：去掉缩放条（它只服务于屏幕上的浏览）
+  o.dataZoom = []
+  o.xAxis = { ...o.xAxis, nameGap: 26 }
+  // 图头副标题已经写了「指标（单位）」，y 轴再挂一遍就成了两行一样的灰字
+  o.yAxis = { ...o.yAxis, name: '' }
+  // 1240 宽的画布上，56px 的柱子细得像针；导出按画布尺寸放宽
+  o.series = o.series.map(s => (s.type === 'bar'
+    ? { ...s, barMaxWidth: 120, barCategoryGap: '30%' } : s))
+  return o
 }
 
 function download() {
-  const inst = zoom.value && bigChart ? bigChart : smallChart
+  const W = 1240, H = 700
+  const host = document.createElement('div')
+  host.style.cssText = `position:fixed;left:-99999px;top:0;width:${W}px;height:${H}px;`
+  document.body.appendChild(host)
+  let inst = null
+  try {
+    inst = echarts.init(host, null, { renderer: 'canvas', width: W, height: H })
+    inst.setOption(exportOption(), true)
+    const url = inst.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#fff' })
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${(props.chart?.title || 'chart').replace(/[\\/:*?"<>|]/g, '_')}_${stamp()}.png`
+    a.click()
+  } catch (e) {
+    window.$message?.error?.('导出图片失败，请稍后重试')
+  } finally {
+    inst?.dispose()
+    host.remove()
+  }
+}
+
+// ---------- 点图元下钻 ----------
+function sameVal(a, b) {
+  if (a === b) return true
+  if (a === null || a === undefined || b === null || b === undefined) return false
+  const sa = String(a).trim(), sb = String(b).trim()
+  if (sa === sb) return true
+  const na = Number(a), nb = Number(b)
+  return sa !== '' && sb !== '' && Number.isFinite(na) && Number.isFinite(nb) && na === nb
+}
+
+// 图上点中的是「哪个 x、哪个系列」，父组件拿它去筛表格；
+// 这里只负责把原始列名与原始取值传出去，不碰数据。
+function emitDrill(dataIndex, seriesIndex) {
+  const c = props.chart
+  if (!canDrill.value) return
+  const label = (c.labels || [])[dataIndex]
+  if (label === undefined) return
+  const s = (c.series || [])[seriesIndex]
+  emit('drill', {
+    xCol: c.x_col,
+    xName: c.x_name || c.x_col,
+    xLabel: String(label),
+    seriesCol: localType.value === 'pie' ? null : (c.series_col || null),
+    seriesRaw: localType.value === 'pie' ? null
+      : (c.series_col && s ? String(s.raw ?? s.name) : null),
+    // 列名（如“品类”）不是系列名（如“电子产品”），筛选条上要说清是按哪一列筛的
+    seriesName: localType.value === 'pie' ? '' : (c.pivot_by || c.series_col || s?.name || ''),
+  })
+}
+
+// 饼图用 echarts 原生 click：扇区命中本身就准
+function onChartClick(p) {
+  if (localType.value !== 'pie') return
+  emitDrill(p.dataIndex, p.seriesIndex)
+}
+
+// 柱状/折线改成「点绘图区就近选中」：
+// 折线只有 2px 宽、点是 6px 的小圆，让用户去戳像素点不合理；
+// 点这一列的任何位置都算选中，多系列再按纵坐标找最近的那条线。
+function onCanvasClick(ev, inst = smallChart, el = smallEl.value) {
+  if (!canDrill.value || localType.value === 'pie') return
+  const c = props.chart
+  if (!inst || !el) return
+  const rect = el.getBoundingClientRect()
+  const x = ev.clientX - rect.left, y = ev.clientY - rect.top
+  const n = (c.labels || []).length
+  if (!n) return
+  // 图例、标题、缩放条都在绘图区外，先挡掉，否则点图例也会筛表格
+  let inside = true
+  try { inside = inst.containPixel({ gridIndex: 0 }, [x, y]) } catch { /* 老版本不支持就先放行 */ }
+  if (!inside) return
+  let conv
+  try { conv = inst.convertFromPixel({ gridIndex: 0 }, [x, y]) } catch { return }
+  if (!conv || !conv.length) return
+  const idx = Math.max(0, Math.min(n - 1, Math.round(conv[0])))
+  let si = 0, best = Infinity
+  ;(c.series || []).forEach((s, i) => {
+    let p
+    try { p = inst.convertToPixel({ gridIndex: 0 }, [idx, s.data?.[idx]]) } catch { return }
+    if (!p) return
+    const d = Math.abs(p[1] - y)
+    if (d < best) { best = d; si = i }
+  })
+  emitDrill(idx, si)
+}
+
+// 已下钻的图元回显选中态（深色 + 描边），其余保持原样。
+// 之前用 highlight/downplay，结果整张图的坐标轴和柱子被一起压暗，像蒙了层灰。
+function applyHighlight(inst) {
   if (!inst) return
-  const url = inst.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#ffffff' })
-  const a = document.createElement('a')
-  a.href = url
-  a.download = (props.chart.title || 'chart').replace(/[\\/:*?"<>|]/g, '_') + '.png'
-  a.click()
+  inst.dispatchAction({ type: 'unselect', seriesIndex: 'all' })
+  const c = props.chart, d = props.drill
+  if (!d || !canDrill.value) return
+  const di = (c.labels || []).findIndex(l => sameVal(l, d.xLabel))
+  if (di < 0) return
+  if (c.series_col && d.seriesRaw != null) {
+    const si = (c.series || []).findIndex(s => sameVal(s.raw ?? s.name, d.seriesRaw))
+    if (si >= 0) inst.dispatchAction({ type: 'select', seriesIndex: si, dataIndex: di })
+    return
+  }
+  ;(c.series || []).forEach((_, si) => inst.dispatchAction({ type: 'select', seriesIndex: si, dataIndex: di }))
+}
+
+function toggleLabels() {
+  labelsOn.value = !labelsOn.value
+  render()
+}
+
+function render() {
+  if (!props.chart?.available) return
+  if (smallChart) {
+    smallChart.setOption(option(false), true)
+    applyHighlight(smallChart)
+  }
+  if (zoom.value && bigChart) {
+    bigChart.setOption(option(true), true)
+    applyHighlight(bigChart)
+  }
 }
 
 onMounted(async () => {
   await nextTick()
-  if (smallEl.value) smallChart = echarts.init(smallEl.value)
+  if (smallEl.value) {
+    smallChart = echarts.init(smallEl.value)
+    smallChart.on('click', onChartClick)
+    smallEl.value.addEventListener('click', onCanvasClick)
+  }
   render()
   window.addEventListener('resize', resize)
 })
 function resize() { smallChart?.resize(); bigChart?.resize() }
 onBeforeUnmount(() => {
   window.removeEventListener('resize', resize)
+  smallEl.value?.removeEventListener('click', onCanvasClick)
   smallChart?.dispose(); bigChart?.dispose()
 })
 watch(() => props.chart, async () => {
   localType.value = props.chart?.type || 'bar'
+  labelsOn.value = defaultLabelsOn(props.chart)
   await nextTick()
   render()
 })
+watch(() => props.drill, () => { applyHighlight(smallChart); applyHighlight(bigChart) })
+// 开关数值标签会让画布变高，echarts 不会自动跟随容器，得手动 resize 一次
+watch(smallHeight, async () => { await nextTick(); smallChart?.resize() })
 watch(zoom, async v => {
   if (v) {
     await nextTick()
     if (bigEl.value) {
       bigChart?.dispose()
       bigChart = echarts.init(bigEl.value)
+      bigChart.on('click', onChartClick)
+      bigEl.value.addEventListener('click', ev => onCanvasClick(ev, bigChart, bigEl.value))
       bigChart.setOption(option(true), true)
+      applyHighlight(bigChart)
     }
   }
 })
@@ -214,7 +441,7 @@ watch(zoom, async v => {
 /* 透视出来的图要说明“按什么分的系列”，否则读者不知道 4 条线是什么 */
 .chart-sub { margin-left: 8px; font-size: 11px; font-weight: 400; color: #9ca3af; }
 .chart-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.chart-small { width: 100%; height: 340px; }
+.chart-small { width: 100%; height: 340px; transition: height .2s; }
 .chart-big { width: 100%; height: 68vh; }
 .chart-note { font-size: 11px; color: #b45309; background: #fffbeb; border: 1px solid #fde68a;
               border-radius: 6px; padding: 4px 8px; margin-top: 2px; }

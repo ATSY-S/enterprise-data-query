@@ -173,3 +173,43 @@ def test_unknown_english_alias_gets_chinese():
     assert label_of('sales_pct') == '销售额占比'
     assert label_of('category_sales') == '品类销售额'
     assert label_of('unknown_col') == 'unknown_col'
+
+
+# ---------------------------------------------------------------------------
+# 下钻：图上显示中文标签，回表筛行必须用数据库原始列名，所以后端要把它带出来
+# ---------------------------------------------------------------------------
+
+def _pivot_rows():
+    return [{'月份': f'2025-{m:02d}', '品类': cat, '销售额': m * 1000 + i * 10}
+            for m in range(1, 5) for i, cat in enumerate(['电子', '服装', '家居'])]
+
+
+def test_drill_keys_for_pivot():
+    c = build_chart(_pivot_rows(), ['月份', '品类', '销售额'], '各品类月度趋势', hint='趋势')
+    assert c['x_col'] == '月份' and c['series_col'] == '品类'
+    # 图例给人看的是中文名，raw 是回表匹配用的原始值，两者都要在
+    assert {s['name'] for s in c['series']} == {'电子', '服装', '家居'}
+    assert {s['raw'] for s in c['series']} == {'电子', '服装', '家居'}
+
+
+def test_drill_keys_for_single_series():
+    c = build_chart([{'品类': '电子', '销售额': 2}, {'品类': '服装', '销售额': 1}],
+                    ['品类', '销售额'], '各品类销售额')
+    assert c['x_col'] == '品类'
+    assert c['series_col'] is None
+
+
+def test_drill_keys_for_pie():
+    c = build_chart([{'品类': '电子', '销售额占比': 0.6}, {'品类': '服装', '销售额占比': 0.4}],
+                    ['品类', '销售额占比'], '各品类销售额占比，画饼图', hint='饼图')
+    assert c['type'] == 'pie'
+    assert c['x_col'] == '品类'
+
+
+def test_drill_keys_when_series_too_many_aggregated():
+    """系列超限被汇总成单系列时，仍要能点柱子回到 x 那一组行。"""
+    rows = [{'地区': f'R{i % 3}', '门店': f'S{j}', '销售额': j * 10}
+            for i in range(10) for j in range(12)]
+    c = build_chart(rows, ['地区', '门店', '销售额'], '各门店销售额')
+    assert c['x_col'] == '地区'
+    assert '汇总' in c['note']

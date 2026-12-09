@@ -34,6 +34,15 @@
               </div>
             </div>
             <!-- 已用指标卡承接的单值结果不再重复展示表格；空结果也不留空表格 -->
+            <!-- 点图元下钻：只筛表格，不改数据；清掉条件即回到全部 -->
+            <div v-if="m.result.drill" class="drill-bar" :ref="el => (drillEls[i] = el)">
+              <span class="drill-chip">
+                已筛选：<b>{{ drillText(m.result.drill) }}</b>
+                <span class="drill-count">{{ rowTotal(m.result) }} 行</span>
+              </span>
+              <span v-if="!rowTotal(m.result)" class="drill-empty">图表里这一项在原始结果中没有对应行</span>
+              <el-button link size="small" @click="clearDrill(m)">显示全部 {{ m.result.data.length }} 行</el-button>
+            </div>
             <table v-if="m.result.data?.length && !m.result.emptyResult && !(!m.result.chart?.available && m.result.chart?.kpi)" class="data">
               <thead><tr><th v-for="c in m.result.columns" :key="c" :class="{ num: isNumCol(m.result,c) }"
                              @click="sortBy(m.result, c)">
@@ -46,13 +55,13 @@
                 </td>
               </tr></tbody>
             </table>
-            <div v-if="(m.result.data?.length || 0) > 20" class="pager">
-              <span class="pager-info">共 {{ m.result.row_count }} 行</span>
+            <div v-if="rowTotal(m.result) > 20" class="pager">
+              <span class="pager-info">共 {{ rowTotal(m.result) }} 行<template v-if="m.result.drill">（原 {{ m.result.row_count }} 行）</template></span>
               <el-pagination
                 :current-page="m.result.page || 1"
                 :page-size="m.result.pageSize || 20"
                 :page-sizes="PAGE_SIZES"
-                :total="m.result.data.length"
+                :total="rowTotal(m.result)"
                 layout="sizes, prev, pager, next, jumper"
                 size="small" background
                 @current-change="p => (m.result.page = p)"
@@ -61,7 +70,8 @@
             <div v-if="m.result.truncated" class="truncate-tip">
               结果超过单次返回上限，已截断为前 {{ m.result.row_count }} 行（共 {{ m.result.total_rows }} 行）。请加时间或维度条件缩小范围。
             </div>
-            <ChartView v-if="m.result.chart?.available" :chart="m.result.chart" />
+            <ChartView v-if="m.result.chart?.available" :chart="m.result.chart"
+                       :drill="m.result.drill" @drill="p => onDrill(m, p)" />
             <!-- 不出图的时候要说清原因，否则用户以为系统坏了 -->
             <div v-else-if="m.result.chart && !m.result.chart.kpi" class="chart-skip">
               未出图：{{ m.result.chart.reason }}
@@ -274,6 +284,58 @@ function cellText(v, kind) {
   return kind ? fmt(Number(v)) : String(v)
 }
 
+// ---- 图表下钻：点柱子/折线点/饼块，把表格筛到那一项 ----
+// 图上显示的是中文标签，表格里是原始列名，所以后端额外返回 x_col / series_col，
+// 用它精确匹配；匹配不上就诚实显示 0 行，不做模糊匹配（模糊匹配会筛出错行）。
+const drillEls = {}
+
+function sameVal(a, b) {
+  if (a === b) return true
+  if (isBlank(a) || isBlank(b)) return false
+  const sa = String(a).trim(), sb = String(b).trim()
+  if (sa === sb) return true
+  const na = Number(a), nb = Number(b)
+  return sa !== '' && sb !== '' && Number.isFinite(na) && Number.isFinite(nb) && na === nb
+}
+
+function matchDrill(row, d) {
+  if (!sameVal(row[d.xCol], d.xLabel)) return false
+  if (d.seriesCol && d.seriesRaw != null && !sameVal(row[d.seriesCol], d.seriesRaw)) return false
+  return true
+}
+
+function filteredRows(r) {
+  const rows = r?.data || []
+  return r?.drill ? rows.filter(row => matchDrill(row, r.drill)) : rows
+}
+
+function rowTotal(r) {
+  return r?.drill ? filteredRows(r).length : (r?.data?.length || 0)
+}
+
+function drillText(d) {
+  return d.seriesCol && d.seriesRaw != null
+    ? `${d.xName} = ${d.xLabel}，${d.seriesName} = ${d.seriesRaw}`
+    : `${d.xName} = ${d.xLabel}`
+}
+
+function onDrill(m, p) {
+  const r = m.result
+  if (!r) return
+  const cur = r.drill
+  const same = cur && cur.xCol === p.xCol && cur.xLabel === p.xLabel && cur.seriesRaw === p.seriesRaw
+  r.drill = same ? null : p          // 再点同一个图元 = 取消下钻
+  r.page = 1
+  if (!r.drill) return
+  const i = messages.value.indexOf(m)
+  nextTick(() => drillEls[i]?.scrollIntoView({ behavior: 'smooth', block: 'center' }))
+}
+
+function clearDrill(m) {
+  m.result.drill = null
+  m.result.page = 1
+}
+
 // 结果分页：后端最多返回 5000 行，全部留在浏览器里翻页，不再只给前 20 行
 const PAGE_SIZES = [20, 50, 100]
 const collator = new Intl.Collator('zh-Hans-CN', { numeric: true, sensitivity: 'base' })
@@ -287,7 +349,7 @@ function sortBy(r, col) {
 }
 
 function sortedRows(r) {
-  const rows = r?.data || []
+  const rows = filteredRows(r)
   if (!r?.sortKey) return rows
   const key = r.sortKey
   const dir = r.sortDir || 1
@@ -356,6 +418,14 @@ table.data th:hover { color: var(--brand); }
 /* 不出图时的说明：灰底小字，位置就在原本该放图的地方，不打断阅读 */
 .chart-skip { margin-top: 10px; padding: 8px 10px; font-size: 11px; color: #6b7280;
               background: #f8fafc; border: 1px dashed var(--border); border-radius: 6px; }
+/* 下钻筛选条：明确写出“筛了什么、剩几行”，并给出回到全部的出口 */
+.drill-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+             margin: 8px 0 2px; padding: 6px 10px; font-size: 12px;
+             background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 6px; color: var(--brand-dark); }
+.drill-chip b { font-weight: 600; }
+.drill-count { margin-left: 8px; padding: 0 6px; font-size: 11px; color: #1d4ed8;
+               background: #dbeafe; border-radius: 9px; }
+.drill-empty { font-size: 11px; color: #b45309; }
 /* 结果反馈条：放在结果末尾，看完表格/图表再判断，不打断读结果 */
 .fb { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--border); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .fb-ask { font-size: 12px; color: var(--muted); }

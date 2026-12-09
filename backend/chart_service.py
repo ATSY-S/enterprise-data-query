@@ -187,11 +187,15 @@ def build_chart(rows: list, columns: list, title: str = '查询结果', hint: st
                         return {'available': False,
                                 'reason': f'按「{_label_key(x_col)}」分组后有 {len(labels)} 个类别，'
                                           '图上看不清；建议先做 TOP N 或合并后再看'}
-                    series = [{'name': _label_key(c), 'data': [_fmt(v) for v in piv[c]]}
+                    # raw 是透视列的原始取值：前端点柱子要按它回表里筛行，
+                    # 而 name 是给图例看的中文，两者不能混用
+                    series = [{'name': _label_key(c), 'raw': _fmt(c),
+                               'data': [_fmt(v) for v in piv[c]]}
                               for c in piv.columns][:MAX_SERIES]
                     return _payload(chart_type, _clean_title(title, hint), labels, series,
                                     _label_key(x_col), _label_key(measures[0]),
-                                    total, note, pivot_by=_label_key(s_col))
+                                    total, note, pivot_by=_label_key(s_col),
+                                    x_col=str(x_col), series_col=str(s_col))
             except (ValueError, KeyError, TypeError):
                 # 透视失败（重复索引、类型不可加）就退回普通画法，别让整条问答失败
                 pass
@@ -203,7 +207,8 @@ def build_chart(rows: list, columns: list, title: str = '查询结果', hint: st
             return _payload(chart_type, _clean_title(title, hint),
                             [str(_fmt(v)) for v in grp[x_col]],
                             _series_from(grp, measures), _label_key(x_col),
-                            _label_key(measures[0]), len(df), note)
+                            _label_key(measures[0]), len(df), note,
+                            x_col=str(x_col))
 
     # ---- 普通画法：一个维度当 x，指标当系列 ----
     if dims:
@@ -252,10 +257,17 @@ def build_chart(rows: list, columns: list, title: str = '查询结果', hint: st
 
     series = _series_from(df, measures, measures[:3])
     return _payload(chart_type, _clean_title(title, hint), labels_txt, series,
-                    _label_key(label_col), _label_key(measures[0]), total, note)
+                    _label_key(label_col), _label_key(measures[0]), total, note,
+                    x_col=str(label_col))
 
 
-def _payload(chart_type, title, labels, series, x_name, y_name, total, note, pivot_by=None):
+def _payload(chart_type, title, labels, series, x_name, y_name, total, note, pivot_by=None,
+             x_col=None, series_col=None):
+    """统一的图表结构。
+
+    x_col / series_col 是数据库原始列名，专供前端「点图元 → 筛表格」使用：
+    图上显示的是中文标签，回表筛选必须用原始列名，否则对不上 key。
+    """
     return {
         'available': True,
         'type': chart_type,
@@ -268,6 +280,8 @@ def _payload(chart_type, title, labels, series, x_name, y_name, total, note, piv
         'total': total,
         'note': note,
         'pivot_by': pivot_by,
+        'x_col': x_col,
+        'series_col': series_col,
     }
 
 
