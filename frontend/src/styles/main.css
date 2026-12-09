@@ -64,8 +64,15 @@ body { font-family: -apple-system, 'Microsoft YaHei', 'PingFang SC', sans-serif;
 /* AI 侧承载表格与图表，撑满可用宽度才对得起 2K 屏；用户气泡保持内容宽度 */
 .msg.ai .body { flex: 1; min-width: 0; }
 .msg.user .body { background:#eff6ff;border-color:#dbeafe; }
-.msg .meta { font-size:11px; color:#9ca3af; margin-top:8px; display:flex;gap:14px;flex-wrap:wrap; }
+.msg .meta { font-size:11px; color:#9ca3af; margin-top:8px; display:flex;gap:14px;flex-wrap:wrap;align-items:center; }
+/* 「查看 SQL」推到这一行最右侧：它是个开关，不该混在状态信息中间 */
+.msg .meta .sql-toggle { margin-left:auto; color:#2563eb; font-size:11px; }
+.sql-wrap { position: relative; }
 .sql-block { background:#0f172a;color:#a5f3fc;border-radius:8px;padding:12px 14px;font-family:Consolas,monospace;font-size:12px;margin-top:10px;overflow-x:auto;white-space:pre-wrap; }
+/* 复制按钮压在代码块右上角，代码右侧让出它的位置 */
+.sql-wrap .sql-block { padding-right: 52px; }
+.sql-copy { position:absolute; right:8px; top:8px; color:#7dd3fc !important; font-size:11px; opacity:.7; }
+.sql-copy:hover { opacity:1; }
 table.data { width:100%;border-collapse:collapse;font-size:12px;margin-top:10px; }
 table.data th, table.data td { border:1px solid var(--border); padding:8px 10px; text-align:left; }
 table.data th { background:#f3f4f6;font-weight:600; }

@@ -15,7 +15,16 @@
         <el-button v-if="localType !== 'pie'" size="small"
                    :type="labelsOn ? 'primary' : 'default'" @click="toggleLabels">数值标签</el-button>
         <el-button size="small" @click="zoom = true">放大</el-button>
-        <el-button size="small" @click="download">下载 PNG</el-button>
+        <!-- 位图给汇报截图用，矢量给 PPT / 论文排版用：后者放大不糊，是这轮补的 -->
+        <el-dropdown trigger="click" @command="download">
+          <el-button size="small">导出<span class="caret">▾</span></el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="png">PNG 图片（2 倍图）</el-dropdown-item>
+              <el-dropdown-item command="svg">SVG 矢量图（放大不失真）</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
       </div>
     </div>
     <div ref="smallEl" class="chart-small" :style="{ height: smallHeight + 'px' }"></div>
@@ -30,7 +39,8 @@
                class="chart-dialog" destroy-on-close>
       <div ref="bigEl" class="chart-big"></div>
       <template #footer>
-        <el-button @click="download">下载 PNG</el-button>
+        <el-button @click="download('png')">下载 PNG</el-button>
+        <el-button @click="download('svg')">下载 SVG</el-button>
         <el-button type="primary" @click="zoom = false">关闭</el-button>
       </template>
     </el-dialog>
@@ -48,11 +58,11 @@ import * as echarts from 'echarts/core'
 import { BarChart, LineChart, PieChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent, LegendComponent, DataZoomComponent,
          AxisPointerComponent, TitleComponent, GraphicComponent } from 'echarts/components'
-import { CanvasRenderer } from 'echarts/renderers'
+import { CanvasRenderer, SVGRenderer } from 'echarts/renderers'
 
 echarts.use([BarChart, LineChart, PieChart, GridComponent, TooltipComponent, LegendComponent,
              DataZoomComponent, AxisPointerComponent, TitleComponent, GraphicComponent,
-             CanvasRenderer])
+             CanvasRenderer, SVGRenderer])
 
 const props = defineProps({
   chart: { type: Object, default: null },
@@ -85,6 +95,28 @@ function isRatio(chart) {
   if (!/率|占比|比例/.test(chart?.y_name || '')) return false
   const vals = (chart?.series || []).flatMap(s => s.data || []).filter(v => typeof v === 'number')
   return vals.length > 0 && vals.every(v => Math.abs(v) <= 1)
+}
+
+// 饼图 Top N：24 个月摊成一张饼，最小的扇区不到 1°，外圈还得绕一圈标签。
+// 前 7 项单列、其余并成「其他 N 项」—— 总和不变、占比算得准，
+// 读者也只需要看清谁占大头。项数不多（≤8）时保持原样，不做无意义的合并。
+const PIE_TOP = 8
+const MERGED_PREFIX = '其他 '
+function pieItems(labels, s) {
+  const all = (labels || [])
+    .map((l, i) => ({ name: l, value: (s?.data || [])[i] }))
+    .filter(d => typeof d.value === 'number')
+    .sort((a, b) => b.value - a.value)
+  if (all.length <= PIE_TOP) return { items: all, rest: 0 }
+  const rest = all.slice(PIE_TOP - 1)
+  return {
+    items: [
+      ...all.slice(0, PIE_TOP - 1),
+      { name: `${MERGED_PREFIX}${rest.length} 项`,
+        value: rest.reduce((a, b) => a + b.value, 0), merged: true },
+    ],
+    rest: rest.length,
+  }
 }
 
 // 后端给了 x_col 才谈得上“点柱子回表筛行”；没有就说明是旧数据，别让用户点了没反应
@@ -142,12 +174,15 @@ const labelHint = computed(() => (labelPlan() === 'peak'
 const pieHint = computed(() => {
   if (localType.value !== 'pie') return ''
   const s = props.chart?.series || []
-  const n = (props.chart?.labels || []).length
+  const labels = props.chart?.labels || []
+  const pie = pieItems(labels, s[0])
   const parts = []
   if (s.length > 1) {
     parts.push(`饼图只画第 1 个系列（${s[0].name}），另 ${s.length - 1} 个系列请用柱状 / 折线查看`)
   }
-  if (n > 10) parts.push(`扇区有 ${n} 个，占比看不清，建议先用柱状图或筛选后再切饼图`)
+  if (pie.rest) {
+    parts.push(`扇区 ${labels.length} 个，已合并为前 ${PIE_TOP - 1} 项 + ${MERGED_PREFIX}${pie.rest} 项`)
+  }
   return parts.join('；')
 })
 
@@ -223,10 +258,8 @@ function option(big = false, view = null) {
     const name = series[0]?.name || '数值'
     // 饼图按占比降序排：扇区顺序跟着月份/编码走的话，大小没有规律，
     // 读者扫一眼看不出「谁占大头」
-    const items = labels
-      .map((l, i) => ({ name: l, value: series[0]?.data?.[i] }))
-      .filter(d => typeof d.value === 'number')
-      .sort((a, b) => b.value - a.value)
+    const pie = pieItems(labels, series[0])
+    const items = pie.items
     return {
       ...base,
       color: PALETTE,
@@ -245,13 +278,12 @@ function option(big = false, view = null) {
         center: ['50%', '48%'], selectedMode: 'single',
         select: { itemStyle: { borderColor: '#1e3a8a', borderWidth: 3 } },
         itemStyle: { borderColor: '#fff', borderWidth: 2, borderRadius: 3 },
-        // 扇区多的时候只给占比过线的扇区贴标签，其余靠悬停读：
-        // 24 个月挤成一张饼，24 个「2024-xx 4.2%」会绕着圈互相压
-        label: { formatter: p => (p.percent >= (items.length > 10 ? 3 : 0)
-                   ? `${p.name}  ${p.percent.toFixed(1)}%` : ''),
+        // 合并项一律灰：它是「其余若干项之和」，不是同一维度的取值，
+        // 给它一个彩色会让人以为图上多了个类别
+        label: { formatter: p => `${p.name}  ${p.percent.toFixed(1)}%`,
                  fontSize: 11, color: '#374151' },
         labelLine: { length: 8, length2: 8, lineStyle: { color: '#cbd5e1' } },
-        data: items,
+        data: items.map(d => (d.merged ? { ...d, itemStyle: { color: '#cbd5e1' } } : d)),
       }],
     }
   }
@@ -367,8 +399,11 @@ function exportOption(view) {
   if (c.y_name) meta.push(c.y_name + (c.unit ? `（${c.unit}）` : ''))
   if (c.pivot_by) meta.push('按' + c.pivot_by + '分系列')
   if (view?.hidden?.length) meta.push('已隐藏 ' + view.hidden.join('、'))
-  if (localType.value === 'pie' && (c.series || []).length > 1) {
-    meta.push(`饼图仅含「${c.series[0].name}」`)
+  if (localType.value === 'pie') {
+    if ((c.series || []).length > 1) meta.push(`饼图仅含「${c.series[0].name}」`)
+    const pie = pieItems(view?.labels || c.labels || [],
+                         (view?.series || c.series || [])[0])
+    if (pie.rest) meta.push(`已合并为前 ${PIE_TOP - 1} 项 + ${MERGED_PREFIX}${pie.rest} 项`)
   }
   if (!view?.range && c.total) meta.push(`共 ${c.total} 行`)
 
@@ -405,29 +440,89 @@ function exportOption(view) {
   return o
 }
 
-function download() {
-  const view = exportView()
-  const W = 1240, H = 700
+// ---------- 导出：PNG（位图）/ SVG（矢量）----------
+// 两种格式走同一个 exportOption(view)，只换渲染器，保证「导出的那张」
+// 与屏幕上看到的图型、区间、隐藏系列完全一致。
+const EXPORT_W = 1240
+const EXPORT_H = 700
+
+// SVG 里不带字体信息时，插进 PPT / Word 会落到默认衬线体，中文还会变宋体。
+// 显式指定一套「有中文黑体就优先用」的字体栈。
+const SVG_FONT = "'Microsoft YaHei','PingFang SC','Hiragino Sans GB','Source Han Sans SC','Noto Sans CJK SC',sans-serif"
+
+// 在离屏容器里按指定渲染器重绘一次，回调拿到实例后立刻销毁。
+// 不复用屏幕上的实例：那张图被缩放条和尺寸改过，导出的应该是干净的定稿。
+function renderExport(view, renderer, fn) {
   const host = document.createElement('div')
-  host.style.cssText = `position:fixed;left:-99999px;top:0;width:${W}px;height:${H}px;`
+  host.style.cssText = `position:fixed;left:-99999px;top:0;width:${EXPORT_W}px;height:${EXPORT_H}px;`
   document.body.appendChild(host)
   let inst = null
   try {
-    inst = echarts.init(host, null, { renderer: 'canvas', width: W, height: H })
+    inst = echarts.init(host, null, { renderer, width: EXPORT_W, height: EXPORT_H })
     inst.setOption(exportOption(view), true)
-    const url = inst.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#fff' })
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${(props.chart?.title || 'chart').replace(/[\\/:*?"<>|]/g, '_')}_${stamp()}.png`
-    a.click()
-    ElMessage.success(view.range
-      ? `已导出 ${view.range[0]} ~ ${view.range[1]} 的区间`
-      : '已导出 PNG（2 倍图）')
-  } catch (e) {
-    ElMessage.error('导出图片失败，请稍后重试')
+    return fn(inst)
   } finally {
     inst?.dispose()
     host.remove()
+  }
+}
+
+// SVG 渲染器只画图形，底色、字体得自己补：
+// 白底靠一个 100% 的 <rect>（浏览器与 Office 都认），字体用带 !important 的
+// 样式表盖掉 echarts 写在 text 上的 font 简写（普通内联样式会被它覆盖）。
+function decorateSvg(raw) {
+  const decl = '<?xml version="1.0" encoding="UTF-8"?>\n'
+  const style = `<style type="text/css">text{font-family:${SVG_FONT} !important}</style>`
+  const bg = `<rect width="100%" height="100%" fill="#ffffff"/>`
+  const body = raw.replace(/font-family:sans-serif/g, `font-family:${SVG_FONT}`)
+  const m = body.match(/<svg[^>]*>/)
+  if (!m) return decl + body
+  const end = m.index + m[0].length
+  return decl + body.slice(0, end) + style + bg + body.slice(end)
+}
+
+function fileName(ext) {
+  return `${(props.chart?.title || 'chart').replace(/[\\/:*?"<>|]/g, '_')}_${stamp()}.${ext}`
+}
+
+function saveBlob(blob, name) {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  a.click()
+  // 立刻 revoke 会让 Safari 有时拿不到文件；给它留几秒
+  setTimeout(() => URL.revokeObjectURL(url), 5000)
+}
+
+// svg：矢量，插进 PPT / 论文放大到两倍也不糊（答辩投影仪、A4 排版都用得上）
+function downloadSvg(view) {
+  const svg = renderExport(view, 'svg', inst => decorateSvg(inst.renderToSVGString({ useViewBox: true })))
+  if (!svg || !/<(path|rect|text|circle)/.test(svg)) throw new Error('empty svg')
+  saveBlob(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), fileName('svg'))
+  ElMessage.success(view.range ? `已导出 ${view.range[0]} ~ ${view.range[1]} 的 SVG` : '已导出 SVG（矢量）')
+}
+
+function downloadPng(view) {
+  const url = renderExport(view, 'canvas', inst =>
+    inst.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#fff' }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = fileName('png')
+  a.click()
+  ElMessage.success(view.range
+    ? `已导出 ${view.range[0]} ~ ${view.range[1]} 的区间`
+    : '已导出 PNG（2 倍图）')
+}
+
+function download(kind = 'png') {
+  let view = null
+  try {
+    view = exportView()
+    if (kind === 'svg') downloadSvg(view)
+    else downloadPng(view)
+  } catch (e) {
+    ElMessage.error(kind === 'svg' ? '导出 SVG 失败，可先用 PNG' : '导出图片失败，请稍后重试')
   }
 }
 
@@ -464,8 +559,15 @@ function emitDrill(dataIndex, seriesIndex, labelOverride = null) {
 }
 
 // 饼图用 echarts 原生 click：扇区命中本身就准
+// 饼图用 echarts 原生 click：扇区命中本身就准
 function onChartClick(p) {
   if (localType.value !== 'pie') return
+  // 合并出来的「其他 N 项」在原始结果里没有对应的单值，点它只会筛出 0 行，
+  // 不如直接说清它是合并项
+  if (String(p.name || '').startsWith(MERGED_PREFIX)) {
+    ElMessage.info('「其他」是多项合并出来的扇区，请看柱状图或先筛选再切饼图')
+    return
+  }
   emitDrill(p.dataIndex, p.seriesIndex, p.name)
 }
 
@@ -597,6 +699,8 @@ watch(zoom, async v => {
 /* 透视出来的图要说明“按什么分的系列”，否则读者不知道 4 条线是什么 */
 .chart-sub { margin-left: 8px; font-size: 11px; font-weight: 400; color: #9ca3af; }
 .chart-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+/* 导出按钮带个小三角，暗示「点了会展开，不是直接下载」 */
+.caret { margin-left: 4px; font-size: 10px; color: #9ca3af; }
 .chart-small { width: 100%; height: 340px; transition: height .2s; }
 .chart-big { width: 100%; height: 68vh; }
 .chart-note { font-size: 11px; color: #b45309; background: #fffbeb; border: 1px solid #fde68a;

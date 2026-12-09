@@ -20,8 +20,16 @@
               <span v-if="m.result.elapsed != null">耗时 {{ m.result.elapsed }}s</span>
               <span>自动重试 {{ m.result.retries }} 次</span>
               <span>{{ m.result.row_count }} 行结果</span>
+              <!-- SQL 是这系统的卖点，但一整块黑底代码夹在结论和图之间，
+                   会把图推到屏幕外；默认折起来，想看的点一下 -->
+              <el-button link size="small" class="sql-toggle" @click="m.sqlOpen = !m.sqlOpen">
+                {{ m.sqlOpen ? '收起 SQL' : '查看 SQL' }}
+              </el-button>
             </div>
-            <div class="sql-block">{{ m.result.sql }}</div>
+            <div v-if="m.sqlOpen || m.result.pending" class="sql-wrap">
+              <div class="sql-block">{{ m.result.sql }}</div>
+              <el-button link size="small" class="sql-copy" @click="copySql(m.result.sql)">复制</el-button>
+            </div>
             <div v-if="m.result.pending" style="margin-top:8px">
               <el-button type="primary" size="small" :loading="m.executing" @click="confirmExecute(m)">确认执行这条 SQL</el-button>
               <el-button size="small" @click="m.result = null">取消</el-button>
@@ -404,6 +412,17 @@ function kpiText(d, k, v) {
   const label = d?.column_labels?.[k] || k
   if (typeof v === 'number' && PERCENT_HINT.test(label) && Math.abs(v) <= 1) return percentOf(v)
   return fmt(v)
+}
+
+// 复制 SQL：答辩演示时经常要把 SQL 贴进讲解材料，比手动选中再 Ctrl+C 稳
+async function copySql(sql) {
+  try {
+    await navigator.clipboard.writeText(sql)
+    ElMessage.success('SQL 已复制')
+  } catch {
+    // 非 https（用 IP 访问）时浏览器不给剪贴板权限，只能提示手动复制
+    ElMessage.warning('浏览器不允许直接写剪贴板，请手动选中复制')
+  }
 }
 
 // 下载走 axios 带 Authorization 头：/api/file 已要求登录，
