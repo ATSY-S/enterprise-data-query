@@ -37,8 +37,10 @@
             <!-- 单值结果（如“2025 年 1 月销售额是多少”）画不出图，用指标卡承接 -->
             <div v-if="!m.result.chart?.available && m.result.chart?.kpi" class="kpi-row">
               <div v-for="(v,k) in m.result.chart.kpi" :key="k" class="kpi-card">
-                <div class="kpi-label">{{ m.result.column_labels?.[k] || k }}</div>
-                <div class="kpi-value">{{ kpiText(m.result, k, v) }}</div>
+                <div class="kpi-label">{{ k }}</div>
+                <div class="kpi-value">
+                  {{ kpiText(m.result, k, v) }}<span v-if="m.result.chart.kpi_unit" class="kpi-unit">{{ m.result.chart.kpi_unit }}</span>
+                </div>
               </div>
             </div>
             <!-- 已用指标卡承接的单值结果不再重复展示表格；空结果也不留空表格 -->
@@ -448,9 +450,13 @@ async function download(p) {
 
 <style scoped>
 .kpi-row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
-.kpi-card { min-width: 168px; padding: 14px 18px; border: 1px solid var(--border); border-radius: 10px; background: linear-gradient(180deg, #f8fbff, #fff); }
+/* 单值结果是这一问的全部答案，卡片不能只有拇指盖那么宽：
+   200~320 之间按内容自适应，数字用大字号撑住视觉重心 */
+.kpi-card { min-width: 200px; max-width: 340px; padding: 16px 20px; border: 1px solid var(--border); border-radius: 10px; background: linear-gradient(180deg, #f8fbff, #fff); }
 .kpi-label { font-size: 12px; color: var(--muted); }
-.kpi-value { font-size: 26px; font-weight: 600; color: var(--brand-dark); margin-top: 6px; letter-spacing: .5px; }
+.kpi-value { font-size: 30px; font-weight: 600; color: var(--brand-dark); margin-top: 6px; letter-spacing: .5px; font-variant-numeric: tabular-nums; }
+/* 单位跟数字同一行、小一号、灰色：671,433 元 读起来是一个整体 */
+.kpi-unit { margin-left: 5px; font-size: 14px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
 .truncate-tip { margin-top: 6px; padding: 6px 10px; font-size: 12px; color: #92400e; background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; }
 /* 数字列右对齐 + 等宽数字：千分位逗号上下对齐，金额才能一眼比大小 */
 table.data td.num, table.data th.num { text-align: right; font-variant-numeric: tabular-nums; }

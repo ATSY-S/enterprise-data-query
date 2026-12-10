@@ -147,9 +147,13 @@ def build_chart(rows: list, columns: list, title: str = '查询结果', hint: st
     # ---- 单行：这是个数，不是一组数，交给指标卡 ----
     if len(df) == 1:
         keys = measures or ids or columns
+        label = _label_key(keys[0])
         return {'available': False,
                 'reason': '单值结果，用指标卡展示更合适',
-                'kpi': {_label_key(c): _fmt(df.iloc[0][c]) for c in keys[:3]}}
+                'kpi': {_label_key(c): _fmt(df.iloc[0][c]) for c in keys[:3]},
+                # 指标卡也要带单位：671,433 后面不写「元」，读者判断不了是金额还是件数
+                'kpi_label': label,
+                'kpi_unit': _unit_of(label)}
 
     if not measures:
         only_ids = '只有编号、日期这类字段' if ids else '没有可汇总的指标列'

@@ -33,6 +33,14 @@ def test_single_value_returns_kpi_not_missing_numeric():
     assert c['kpi']['数量'] == 19416
 
 
+def test_single_value_carries_unit_and_clean_label():
+    """单值卡要带单位；SUM(oi.subtotal) 也不能拼成同义反复的「小计合计」。"""
+    c = build_chart([{'SUM(oi.subtotal)': 671433.0}], ['SUM(oi.subtotal)'], '销售额')
+    assert c['kpi'] == {'销售额': 671433.0}
+    assert c['kpi_label'] == '销售额'
+    assert c['kpi_unit'] == '元'
+
+
 def test_line_chart_sorts_time_labels():
     """月份乱序要按时间排，否则趋势线会来回折。"""
     rows = [{'月份': '2024-03', '销售额': 1500},

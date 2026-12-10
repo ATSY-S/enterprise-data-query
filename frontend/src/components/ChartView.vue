@@ -30,13 +30,19 @@
     <div ref="smallEl" class="chart-small" :style="{ height: smallHeight + 'px' }"></div>
     <div v-if="chart.note" class="chart-note">{{ chart.note }}</div>
     <div class="chart-tip">
+      <span v-if="denseBarHint" class="tip-warn">
+        {{ denseBarHint }}，<a class="tip-link" @click="toLine">切折线</a>看趋势更清楚 ·
+      </span>
       <span v-if="pieHint" class="tip-warn">{{ pieHint }} · </span>
       <span v-if="labelHint" class="tip-warn">{{ labelHint }} · </span>
       {{ canDrill ? (localType === 'pie' ? '点击扇区可筛选下方表格 · ' : '点击柱子/折线点可筛选下方表格 · ') : '' }}悬停查看数值 · 点图例可隐藏系列 · 放大后可滚轮缩放
     </div>
 
+    <!-- append-to-body 不能省：弹窗挂在 .content（position+z-index 1）里面时，
+         遮罩会被困在这一层，侧边栏（z-index 10）和顶栏（2）反而压在弹窗上，
+         放大后的图左边会被侧栏切掉一截 -->
     <el-dialog v-model="zoom" width="92%" top="4vh" :title="chart.title || '查询结果图表'"
-               class="chart-dialog" destroy-on-close>
+               class="chart-dialog" append-to-body destroy-on-close>
       <div ref="bigEl" class="chart-big"></div>
       <template #footer>
         <el-button @click="download('png')">下载 PNG</el-button>
@@ -124,7 +130,11 @@ const canDrill = computed(() => !!props.chart?.x_col)
 
 // 多系列折线开数值标签时要给末端标签腾纵向空间：
 // 340px 高时 42.8万 与 35.4万 会挨在一起，被自动隐藏掉一个
-const smallHeight = computed(() => (labelPlan() === 'end' ? 420 : 340))
+// 饼图例外：环半径按画布高算，340px 时环只有 140px，外圈标签挤成一串，给到 380
+const smallHeight = computed(() => {
+  if (localType.value === 'pie') return 380
+  return labelPlan() === 'end' ? 420 : 340
+})
 
 const thousands = v => (typeof v === 'number' ? v.toLocaleString('zh-CN', { maximumFractionDigits: 2 }) : v)
 const percent = v => (typeof v === 'number' ? Math.round(v * 1000) / 10 + '%' : v)
@@ -168,6 +178,16 @@ function labelPlan() {
 const labelHint = computed(() => (labelPlan() === 'peak'
   ? '数据点较密，数值标签只标各系列最高点'
   : ''))
+// 饼图一个扇区只能放一个值：多系列时只能画第 1 个系列，
+// 4 个系列 × 24 个月 = 96 根柱子，一组只剩 4px 宽，形状几乎读不出来。
+// 这不是错（数据本身就该按时段 × 品类看），但折线显然更清楚，所以直接给个切换入口。
+const denseBarHint = computed(() => {
+  if (localType.value !== 'bar') return ''
+  const c = props.chart
+  const pts = (c?.labels || []).length * (c?.series || []).length
+  return pts > 60 ? `${(c?.series || []).length} 个系列 × ${(c?.labels || []).length} 个月，柱子较密` : ''
+})
+
 // 饼图一个扇区只能放一个值：多系列时只能画第 1 个系列，
 // 不说明的话用户会以为 4 个品类的数据都在这张饼里。
 // 扇区超过 10 个也一样要说一句 —— 24 个月挤成一张饼，谁也看不出占比。
@@ -623,6 +643,12 @@ function toggleLabels() {
   relayout()
 }
 
+// 提示条里的「切折线」：柱子太密时的快捷出口，省得用户去右上角找图型按钮
+function toLine() {
+  localType.value = 'line'
+  relayout()
+}
+
 // 画布高度是 style 绑定的，echarts 不会自己跟着变；
 // 必须在 DOM 高度落定之后再 resize，否则图还是按旧高度画。
 async function relayout() {
@@ -695,7 +721,8 @@ watch(zoom, async v => {
 <style scoped>
 .chart-card { margin-top: 12px; border: 1px solid #e5e7eb; border-radius: 10px; padding: 12px 14px; background: #fff; }
 .chart-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
-.chart-title { font-size: 13px; font-weight: 600; color: #1a4d73; }
+/* 13px 的卡片标题在 BI 界面里偏小，和下方 11px 的轴标签拉不开层级 */
+.chart-title { font-size: 14px; font-weight: 600; color: #1a4d73; }
 /* 透视出来的图要说明“按什么分的系列”，否则读者不知道 4 条线是什么 */
 .chart-sub { margin-left: 8px; font-size: 11px; font-weight: 400; color: #9ca3af; }
 .chart-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -705,6 +732,9 @@ watch(zoom, async v => {
 .chart-big { width: 100%; height: 68vh; }
 .chart-note { font-size: 11px; color: #b45309; background: #fffbeb; border: 1px solid #fde68a;
               border-radius: 6px; padding: 4px 8px; margin-top: 2px; }
+/* 提示条里的「切折线」：看起来像链接，点一下真的会换图型 */
+.tip-link { color: #2563eb; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.tip-link:hover { color: #1d4ed8; }
 .chart-tip { font-size: 11px; color: #9ca3af; text-align: center; margin-top: 4px; }
 /* 标签被降级时的说明：不能和普通提示一个灰度，否则用户以为是废话 */
 .tip-warn { color: #b45309; }

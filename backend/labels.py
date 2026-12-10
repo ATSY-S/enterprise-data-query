@@ -47,7 +47,13 @@ _SUFFIXES = [('_sum', '合计'), ('_count', '数量'), ('_avg', '平均'),
 _MEASURES = {
     'orders.actual_amount': '销售额',
     'order_items.quantity': '销量',
-    'order_items.subtotal': '明细销售额',
+    # 明细小计的合计就是销售额。写成「明细销售额」也能懂，但单值卡上只剩这一个词，
+    # 「销售额」比「小计合计」更像业务口径
+    'order_items.subtotal': '销售额',
+    # 模型爱把 order_items 简写成 oi / o，别名不映射就会拼出「小计合计」这种
+    # 同义反复的名字（FIELD_LABELS['subtotal'] = 小计，再 + AGG_NAMES['sum'] = 合计）
+    'oi.subtotal': '销售额',
+    'o.subtotal': '销售额',
     'orders.id': '订单量',
     'activities.budget': '预算',
     'orders.discount_amount': '折扣金额',
