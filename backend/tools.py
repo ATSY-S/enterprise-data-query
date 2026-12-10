@@ -253,6 +253,7 @@ _HISTORY_EXTRA_COLUMNS = (
     ('feedback', 'INTEGER'),        # 1=有用 0=没用 NULL=未评价
     ('feedback_note', 'TEXT'),
     ('feedback_ts', 'TEXT'),
+    ('error', 'TEXT'),              # 失败原因：失败那条只有空 SQL，没有原因就复盘不了
 )
 
 
@@ -269,40 +270,113 @@ def _ensure_history_table(conn):
 
 
 def save_history(question: str, sql: str, success: bool, rows: int, elapsed: float,
-                 username: str = 'anonymous') -> int:
+                 username: str = 'anonymous', error: str = None) -> int:
     """查询留痕，便于审计与复盘。按用户隔离。
 
     返回自增主键：前端拿它给「有用/没用」打点，反馈才能落回具体这条查询。
+    `error` 只在失败时写：失败的行 sql 往往是空的，不带原因等于没留痕。
     """
     conn = sqlite3.connect(HISTORY_DB)
     _ensure_history_table(conn)
-    cur = conn.execute('''INSERT INTO history(ts,question,sql,success,rows,elapsed,username)
-                          VALUES(?,?,?,?,?,?,?)''',
-                       (datetime.now().isoformat(timespec='seconds'), question, sql,
-                        int(success), rows, elapsed, username))
+    cur = conn.execute('''INSERT INTO history(ts,question,sql,success,rows,elapsed,username,error)
+                          VALUES(?,?,?,?,?,?,?,?)''',
+                       (datetime.now().isoformat(timespec='seconds'), question, sql or '',
+                        int(success), rows or 0, elapsed, username,
+                        None if success else (error or '')[:500]))
     history_id = int(cur.lastrowid)
     conn.commit()
     conn.close()
     return history_id
 
 
-def list_history(limit: int = 20, username: str = None, role: str = None) -> dict:
+_HISTORY_COLS = ('id,ts,question,sql,success,rows,elapsed,username,feedback,'
+                 'feedback_note,error,feedback_ts')
+
+# 历史筛选值 → SQL 条件。非法值直接忽略，不做白名单报错（筛选器不该让页面 500）
+_FEEDBACK_FILTERS = {
+    'useful': 'feedback=1',
+    'useless': 'feedback=0',
+    'none': 'feedback IS NULL',
+    'rated': 'feedback IS NOT NULL',
+}
+
+
+def _history_filters(username: str = None, role: str = None, keyword: str = None,
+                     status: str = None, feedback: str = None):
+    """拼 WHERE。普通用户永远只看自己的，管理员看全量——这一点不交给前端。"""
+    clauses, args = [], []
+    if role != 'admin' and username:
+        clauses.append('username=?')
+        args.append(username)
+    if keyword:
+        kw = f'%{keyword.strip()}%'
+        clauses.append('(question LIKE ? OR sql LIKE ? OR IFNULL(error,\'\') LIKE ?)')
+        args += [kw, kw, kw]
+    if status in ('success', 'fail'):
+        clauses.append('success=?')
+        args.append(1 if status == 'success' else 0)
+    if feedback in _FEEDBACK_FILTERS:
+        clauses.append(_FEEDBACK_FILTERS[feedback])
+    return (' WHERE ' + ' AND '.join(clauses)) if clauses else '', args
+
+
+def list_history(limit: int = 20, username: str = None, role: str = None,
+                 offset: int = 0, keyword: str = None, status: str = None,
+                 feedback: str = None) -> dict:
+    """历史分页查询。
+
+    返回 `data`（当前页）同时返回 `total`/`stats`：前端要画「共 N 条、成功 M 条」，
+    只给一页数据的话分页器和统计条都得靠猜。
+    """
+    limit = max(1, min(int(limit or 20), 200))
+    offset = max(0, int(offset or 0))
     conn = sqlite3.connect(HISTORY_DB)
     _ensure_history_table(conn)
-    if role == 'admin' or not username:
-        rows = conn.execute('SELECT id,ts,question,sql,success,rows,elapsed,username,'
-                            'feedback,feedback_note FROM history '
-                            'ORDER BY id DESC LIMIT ?', (limit,)).fetchall()
-    else:
-        rows = conn.execute('SELECT id,ts,question,sql,success,rows,elapsed,username,'
-                            'feedback,feedback_note FROM history '
-                            'WHERE username=? ORDER BY id DESC LIMIT ?', (username, limit)).fetchall()
+    where, args = _history_filters(username, role, keyword, status, feedback)
+    total, ok_cnt, useful, useless = conn.execute(
+        f'SELECT COUNT(*), COALESCE(SUM(success),0), COALESCE(SUM(feedback=1),0), '
+        f'COALESCE(SUM(feedback=0),0) FROM history{where}', args).fetchone()
+    rows = conn.execute(f'SELECT {_HISTORY_COLS} FROM history{where} '
+                        'ORDER BY id DESC LIMIT ? OFFSET ?', args + [limit, offset]).fetchall()
     conn.close()
-    return {'success': True, 'data': [
-        {'id': r[0], 'ts': r[1], 'question': r[2], 'sql': r[3], 'success': bool(r[4]),
-         'rows': r[5], 'elapsed': r[6], 'username': r[7],
-         'feedback': None if r[8] is None else bool(r[8]), 'feedback_note': r[9]}
-        for r in rows]}
+    return {'success': True,
+            'total': int(total), 'limit': limit, 'offset': offset,
+            'page': offset // limit + 1,
+            'stats': {'total': int(total), 'success': int(ok_cnt),
+                      'fail': int(total) - int(ok_cnt),
+                      'useful': int(useful), 'useless': int(useless),
+                      'rated': int(useful) + int(useless)},
+            'data': [
+                {'id': r[0], 'ts': r[1], 'question': r[2], 'sql': r[3], 'success': bool(r[4]),
+                 'rows': r[5], 'elapsed': r[6], 'username': r[7],
+                 'feedback': None if r[8] is None else bool(r[8]), 'feedback_note': r[9],
+                 'error': r[10], 'feedback_ts': r[11]}
+                for r in rows]}
+
+
+def export_history_csv(username: str = None, role: str = None, keyword: str = None,
+                       status: str = None, feedback: str = None, limit: int = 5000) -> dict:
+    """审计导出：按当前筛选条件导出，最多 limit 行。
+
+    带 UTF-8 BOM —— 不带的话 Excel 打开中文全是乱码，这类导出等于白做。
+    """
+    import csv
+    import io
+    conn = sqlite3.connect(HISTORY_DB)
+    _ensure_history_table(conn)
+    where, args = _history_filters(username, role, keyword, status, feedback)
+    rows = conn.execute(f'SELECT {_HISTORY_COLS} FROM history{where} '
+                        'ORDER BY id DESC LIMIT ?', args + [max(1, int(limit))]).fetchall()
+    conn.close()
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(['时间', '用户', '问题', '状态', '行数', '耗时(s)', '反馈', '用户说明', '失败原因', 'SQL'])
+    for r in rows:
+        fb = '未评价' if r[8] is None else ('有用' if r[8] else '没用')
+        w.writerow([r[1], r[7], r[2], '成功' if r[4] else '失败', r[5], r[6], fb,
+                    r[9] or '', r[10] or '', r[3] or ''])
+    return {'success': True, 'count': len(rows), 'text': '\ufeff' + buf.getvalue(),
+            'filename': f'query_history_{datetime.now():%Y%m%d_%H%M%S}.csv'}
 
 
 if __name__ == '__main__':

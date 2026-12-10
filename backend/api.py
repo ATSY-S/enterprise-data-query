@@ -14,7 +14,7 @@ from typing import Any
 from fastapi import FastAPI, File, Form, Header, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import auth
@@ -32,7 +32,8 @@ from labels import column_labels
 from rate_limit import SlidingWindowLimiter
 from schemas import (ApiResponse, ExecuteRequest, FeedbackRequest, ImportRequest,
                      LoginRequest, QueryRequest, ReviewRequest, SQLRequest)
-from tools import execute_sql, get_statistics, list_history, save_history
+from tools import (execute_sql, export_history_csv, get_statistics, list_history,
+                   save_history)
 from chart_service import build_chart
 
 setup_logging()
@@ -189,7 +190,8 @@ def execute(req: ExecuteRequest, user: CurrentUser) -> ApiResponse:
     result = execute_sql(req.sql)
     elapsed = round(time.perf_counter() - t0, 2)
     history_id = save_history(req.question or '(人工确认模式)', req.sql, result['success'],
-                              result['row_count'], elapsed, username=user['username'])
+                              result['row_count'], elapsed, username=user['username'],
+                              error=result['message'])
     payload: dict[str, Any] = {
         'history_id': history_id,
         'question': req.question, 'sql': req.sql,
@@ -220,8 +222,30 @@ def query(req: QueryRequest, user: CurrentUser) -> ApiResponse:
 
 
 @app.get('/api/history')
-def history(user: CurrentUser, limit: int = 20) -> ApiResponse:
-    return ok(list_history(limit, username=user['username'], role=user['role']).get('data', []))
+def history(user: CurrentUser, page: int = 1, page_size: int = 20,
+            keyword: str = None, status: str = None, feedback: str = None) -> ApiResponse:
+    """查询历史（分页 + 筛选）。
+
+    分页放在服务端算：留痕会越攒越多，前端一次拉 50 条再切片，
+    等于每次翻页都全量扫一遍，越用越慢。
+    """
+    page = max(1, page)
+    page_size = max(1, min(page_size, 200))
+    res = list_history(page_size, username=user['username'], role=user['role'],
+                       offset=(page - 1) * page_size, keyword=keyword,
+                       status=status, feedback=feedback)
+    return ok({'items': res['data'], 'total': res['total'], 'page': page,
+               'page_size': page_size, 'stats': res['stats']})
+
+
+@app.get('/api/history/export')
+def history_export(user: CurrentUser, keyword: str = None, status: str = None,
+                   feedback: str = None) -> Response:
+    """按当前筛选条件导出 CSV，供审计与复盘归档。"""
+    res = export_history_csv(username=user['username'], role=user['role'],
+                             keyword=keyword, status=status, feedback=feedback)
+    return Response(content=res['text'], media_type='text/csv; charset=utf-8',
+                    headers={'Content-Disposition': f'attachment; filename="{res["filename"]}"'})
 
 
 # ---------- 结果反馈（闭环） ----------

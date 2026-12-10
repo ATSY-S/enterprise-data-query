@@ -408,7 +408,7 @@ function exportView() {
 }
 
 // 导出用的 option：在画布顶部留出标题区，底部加水印来源。
-function exportOption(view) {
+function exportOption(view, size = null) {
   const c = props.chart
   const o = option(false, view)
   const multi = (view?.series || c.series || []).length > 1
@@ -454,17 +454,34 @@ function exportOption(view) {
   o.xAxis = { ...o.xAxis, nameGap: 26 }
   // 图头副标题已经写了「指标（单位）」，y 轴再挂一遍就成了两行一样的灰字
   o.yAxis = { ...o.yAxis, name: '' }
-  // 1240 宽的画布上，56px 的柱子细得像针；导出按画布尺寸放宽
+  // 柱子宽度按可用宽度和类别数反推：固定 120 在 1600 宽、20 个类别时会连成一片，
+  // 在 700 宽、3 个类别时又细得像针
+  const nCat = Math.max(1, (view?.labels || c.labels || []).length)
+  const avail = Math.max(320, (size?.w || 1240) - 220)
+  const barW = Math.min(120, Math.max(34, Math.round(avail / nCat * 0.55)))
   o.series = o.series.map(s => (s.type === 'bar'
-    ? { ...s, barMaxWidth: 120, barCategoryGap: '30%' } : s))
+    ? { ...s, barMaxWidth: barW, barCategoryGap: '30%' } : s))
   return o
 }
 
 // ---------- 导出：PNG（位图）/ SVG（矢量）----------
 // 两种格式走同一个 exportOption(view)，只换渲染器，保证「导出的那张」
 // 与屏幕上看到的图型、区间、隐藏系列完全一致。
-const EXPORT_W = 1240
-const EXPORT_H = 700
+
+// 画布尺寸跟着类别数走：3 个类别的图铺在 1240 宽上，柱子之间空得能跑马，
+// 插进 PPT 还占掉一整页；20 多个类别硬塞进 1240，标签又糊成一团。
+// 导出的图是要进文档的，尺寸该由内容决定，而不是固定一个「差不多」的值。
+function exportSize(view) {
+  const n = Math.max(1, (view?.labels || props.chart?.labels || []).length)
+  if (localType.value === 'pie') {
+    const w = n <= 8 ? 760 : 820        // 饼图要方一点，宽了只会多出两边白边
+    return { w, h: Math.round(w * 0.82) }
+  }
+  const w = Math.min(1600, Math.max(700, Math.round(520 + n * 64)))
+  // 类别少的时候图本身不需要那么高，留白比图还多
+  const h = n <= 4 ? 560 : 700
+  return { w, h }
+}
 
 // SVG 里不带字体信息时，插进 PPT / Word 会落到默认衬线体，中文还会变宋体。
 // 显式指定一套「有中文黑体就优先用」的字体栈。
@@ -473,13 +490,14 @@ const SVG_FONT = "'Microsoft YaHei','PingFang SC','Hiragino Sans GB','Source Han
 // 在离屏容器里按指定渲染器重绘一次，回调拿到实例后立刻销毁。
 // 不复用屏幕上的实例：那张图被缩放条和尺寸改过，导出的应该是干净的定稿。
 function renderExport(view, renderer, fn) {
+  const { w, h } = exportSize(view)
   const host = document.createElement('div')
-  host.style.cssText = `position:fixed;left:-99999px;top:0;width:${EXPORT_W}px;height:${EXPORT_H}px;`
+  host.style.cssText = `position:fixed;left:-99999px;top:0;width:${w}px;height:${h}px;`
   document.body.appendChild(host)
   let inst = null
   try {
-    inst = echarts.init(host, null, { renderer, width: EXPORT_W, height: EXPORT_H })
-    inst.setOption(exportOption(view), true)
+    inst = echarts.init(host, null, { renderer, width: w, height: h })
+    inst.setOption(exportOption(view, { w, h }), true)
     return fn(inst)
   } finally {
     inst?.dispose()

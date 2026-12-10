@@ -14,7 +14,7 @@
           <span v-if="item.key==='approvals' && pending>0" class="nav-badge">{{ pending }}</span>
         </div>
       </div>
-      <div class="sidebar-foot">v0.9.0 · 本地演示环境<br>数据均为模拟生成</div>
+      <div class="sidebar-foot">v0.9.1 · 本地演示环境<br>数据均为模拟生成</div>
     </aside>
     <main class="main">
       <div class="topbar">

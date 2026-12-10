@@ -124,7 +124,7 @@
 </template>
 
 <script setup>
-import { ref, nextTick } from 'vue'
+import { ref, nextTick, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import axios from 'axios'
 import ChartView from '../components/ChartView.vue'
@@ -446,6 +446,16 @@ async function download(p) {
     window.$message?.error?.('下载失败，请确认登录状态后重试')
   }
 }
+
+// 历史页点「再问一次」把问题写到 sessionStorage 再跳过来：
+// 复盘一条失败查询时，最省事的下一步就是原样重跑，而不是自己再敲一遍
+onMounted(() => {
+  const prefill = sessionStorage.getItem('dq_prefill')
+  if (!prefill) return
+  sessionStorage.removeItem('dq_prefill')
+  input.value = prefill
+  nextTick(() => document.querySelector('.input-bar textarea')?.focus())
+})
 </script>
 
 <style scoped>

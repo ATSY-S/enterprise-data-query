@@ -122,10 +122,12 @@ def t_execute_and_export():
 def t_history():
     code, r = call('/api/history', token=state['token'])
     assert code == 200, r
-    rows = r['data']
+    page = r['data']
+    rows = page['items']
     assert rows and rows[0]['username'] == 'admin', '最新一条不是本次查询'
     assert rows[0]['question'] == state['question'], '留痕的问题对不上'
-    return f"{len(rows)} 条，最新：{rows[0]['question'][:16]}…"
+    assert page['total'] >= len(rows), '总数应不小于本页条数'
+    return f"共 {page['total']} 条，本页 {len(rows)} 条，最新：{rows[0]['question'][:16]}…"
 
 
 def t_semantics():
