@@ -35,6 +35,7 @@
       </span>
       <span v-if="pieHint" class="tip-warn">{{ pieHint }} · </span>
       <span v-if="labelHint" class="tip-warn">{{ labelHint }} · </span>
+      <span v-if="scaleHint" class="tip-warn">{{ scaleHint }} · </span>
       {{ canDrill ? (localType === 'pie' ? '点击扇区可筛选下方表格 · ' : '点击柱子/折线点可筛选下方表格 · ') : '' }}悬停查看数值 · 点图例可隐藏系列 · 放大后可滚轮缩放
     </div>
 
@@ -206,6 +207,25 @@ const pieHint = computed(() => {
   return parts.join('；')
 })
 
+// 同一张图里塞「销售额」和「核销率」时，单根 y 轴必然牺牲小量纲系列：
+// 800 万和 0.6 摆在一起，核销率的柱子只剩贴着轴的一条线，用户会以为没查出来。
+// 不改画法（自动加双轴要按系列配单位，多系列混单位反而更乱），改为直说。
+const scaleHint = computed(() => {
+  const s = props.chart?.series || []
+  if (localType.value === 'pie' || s.length < 2) return ''
+  const maxOf = ser => Math.max(0, ...(ser.data || []).map(v => {
+    const n = Array.isArray(v) ? Number(v[1]) : Number(v)
+    return Number.isFinite(n) ? Math.abs(n) : 0
+  }))
+  const ranked = s.map(ser => ({ name: ser.name, max: maxOf(ser) }))
+    .filter(x => x.max > 0).sort((a, b) => b.max - a.max)
+  if (ranked.length < 2) return ''
+  const big = ranked[0]
+  const dwarfed = ranked.slice(1).filter(x => big.max / x.max >= 50)
+  if (!dwarfed.length) return ''
+  return `「${dwarfed.map(d => d.name).join('」「')}」与「${big.name}」量级相差 ${Math.round(big.max / dwarfed[0].max)} 倍以上，`
+    + '图上几乎看不出变化，建议单独问这一个指标，或直接看下方明细表'
+})
 // labelsLen 由调用方给：导出会按缩放区间截一段数据，
 // 「线尾」是截断后的最后一个点，不能用全量长度算
 function labelConf(ratio, color = '#4b5563', peakIdx = -1, plan = 'all', labelsLen = 0) {
@@ -408,6 +428,38 @@ function exportView() {
 }
 
 // 导出用的 option：在画布顶部留出标题区，底部加水印来源。
+// 导出图会插进论文 / PPT，标题被裁掉半句比多占一行难看得多。
+// 这里的做法：先用 canvas 量出真实宽度，19px 放不下就降字号（最低 15px），
+// 15px 还放不下才折成两行，第二行末尾省略号。
+const TITLE_FONT = '"Microsoft YaHei","PingFang SC","Hiragino Sans GB",sans-serif'
+let _measureCtx = null
+function measureText(text, fs, weight = 600) {
+  if (!_measureCtx) _measureCtx = document.createElement('canvas').getContext('2d')
+  _measureCtx.font = `${weight} ${fs}px ${TITLE_FONT}`
+  return _measureCtx.measureText(text).width
+}
+function wrapTitle(text, maxW, fs, maxLines = 2) {
+  const lines = []
+  let cur = ''
+  for (const ch of text) {
+    if (cur && measureText(cur + ch, fs) > maxW) {
+      lines.push(cur)
+      cur = ch
+      if (lines.length === maxLines - 1) break       // 最后一行剩下的全给出去，再截断
+    } else {
+      cur += ch
+    }
+  }
+  if (lines.length < maxLines && cur) lines.push(cur)
+  else if (cur) {
+    // 第二行还放不下：逐字回退到能放下为止，补省略号
+    let tail = cur
+    while (tail.length > 1 && measureText(tail + '…', fs) > maxW) tail = tail.slice(0, -1)
+    lines.push(tail + '…')
+  }
+  return lines
+}
+
 function exportOption(view, size = null) {
   const c = props.chart
   const o = option(false, view)
@@ -426,29 +478,49 @@ function exportOption(view, size = null) {
     if (pie.rest) meta.push(`已合并为前 ${PIE_TOP - 1} 项 + ${MERGED_PREFIX}${pie.rest} 项`)
   }
   if (!view?.range && c.total) meta.push(`共 ${c.total} 行`)
+  // 量级差距大的提示也要进图头：这张图被单独拷进 PPT 时，
+  // 屏幕上那句「几乎看不出变化」就不在身边了
+  if (scaleHint.value) meta.push('注意：量级差异大，小量纲系列在图上几乎不可见')
 
   o.animation = false
   o.series = (o.series || []).map(s => ({ ...s, animation: false }))
   if (view?.selected && o.legend && o.legend.show !== false) {
     o.legend = { ...o.legend, selected: { ...(o.legend.selected || {}), ...view.selected } }
   }
-  const head = [
-    { type: 'text', left: 26, top: 18, silent: true, z: 100,
-      style: { text: c.title || '查询结果图表', fontSize: 19, fontWeight: 600, fill: '#1a4d73' } },
-    { type: 'text', left: 26, top: 48, silent: true, z: 100,
-      style: { text: meta.join('　·　'), fontSize: 12, fill: '#9ca3af' } },
-    { type: 'text', right: 28, bottom: 10, silent: true, z: 100,
-      style: { text: `企业数据智能查询系统　·　${stamp()}`, fontSize: 11, fill: '#c9ced6' } },
-  ]
+  const head = []
+  const canvasW = size?.w || 1240
+  const maxTitleW = canvasW - 60          // 左右各留 26 的边距，再留点富余
+  const titleText = c.title || '查询结果图表'
+  let titleFs = 19
+  while (titleFs > 15 && measureText(titleText, titleFs) > maxTitleW) titleFs -= 1
+  const titleLines = measureText(titleText, titleFs) > maxTitleW
+    ? wrapTitle(titleText, maxTitleW, titleFs)
+    : [titleText]
+
+  let cursorY = 18
+  for (const line of titleLines) {
+    head.push({ type: 'text', left: 26, top: cursorY, silent: true, z: 100,
+      style: { text: line, fontSize: titleFs, fontWeight: 600, fill: '#1a4d73' } })
+    cursorY += Math.round(titleFs * 1.35)
+  }
+  const subTop = cursorY + 4
+  head.push({ type: 'text', left: 26, top: subTop, silent: true, z: 100,
+    style: { text: meta.join('　·　'), fontSize: 12, fill: '#9ca3af' } })
+  head.push({ type: 'text', right: 28, bottom: 10, silent: true, z: 100,
+    style: { text: `企业数据智能查询系统　·　${stamp()}`, fontSize: 11, fill: '#c9ced6' } })
   o.graphic = head
+  // 标题折成两行后要把图往下让，否则第一行会被图例压住
+  const headBottom = subTop + 16
 
   if (o.title) {   // 饼图：中心合计往下让，别跟图头撞
-    o.title = { ...o.title, top: '53%' }
-    o.series[0] = { ...o.series[0], center: ['50%', '55%'] }
+    o.title = { ...o.title, top: titleLines.length > 1 ? '58%' : '53%' }
+    o.series[0] = { ...o.series[0], center: ['50%', titleLines.length > 1 ? '59%' : '55%'] }
     return o
   }
-  o.grid = { ...(o.grid || {}), top: multi ? 100 : 86, bottom: 54 }
-  if (o.legend && o.legend.show !== false) o.legend = { ...o.legend, top: 70 }
+  o.grid = { ...(o.grid || {}), top: Math.max(multi ? 100 : 86, headBottom + (multi ? 12 : 0)), bottom: 54 }
+  if (o.legend && o.legend.show !== false) {
+    o.legend = { ...o.legend, top: Math.max(70, headBottom - 2) }
+  }
   // 导出的图不带缩放条：它只服务于屏幕上的浏览，且区间已经落进数据里了
   o.dataZoom = []
   o.xAxis = { ...o.xAxis, nameGap: 26 }
