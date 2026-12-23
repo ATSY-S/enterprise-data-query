@@ -6,6 +6,10 @@ class QueryRequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=300)
     want_chart: bool = True
     want_export: bool = False
+    conversation_id: int | None = None
+    want_insights: bool = True
+    clarify: bool = True
+    refresh: bool = False          # True 时跳过结果缓存，强制重新生成并执行
 
 
 class SQLRequest(BaseModel):

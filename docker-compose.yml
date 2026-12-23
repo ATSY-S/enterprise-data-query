@@ -1,0 +1,39 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: dataquery-backend:1.0.0
+    container_name: dataquery-backend
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      APP_ENV: ${APP_ENV:-prod}
+      API_HOST: 0.0.0.0
+      API_PORT: 8600
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080}
+    volumes:
+      - dataquery_data:/app/data
+      - dataquery_output:/app/output
+      - dataquery_logs:/app/logs
+    ports:
+      - "8600:8600"
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: dataquery-frontend:1.0.0
+    container_name: dataquery-frontend
+    depends_on:
+      - backend
+    ports:
+      - "8080:80"
+    restart: unless-stopped
+
+volumes:
+  dataquery_data:
+  dataquery_output:
+  dataquery_logs:

@@ -17,10 +17,17 @@ from labels import label_of
 import config
 import db
 
-FORBIDDEN = re.compile(r'\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|ATTACH|DETACH)\b', re.I)
+FORBIDDEN = re.compile(
+    r'\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|ATTACH|DETACH|VACUUM|REINDEX|'
+    r'ANALYZE|PRAGMA|BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE|EXPLAIN)\b', re.I)
 # REPLACE 既是写语句（REPLACE INTO）又是字符串函数 replace()，只拦前者
 FORBIDDEN_REPLACE = re.compile(r'\bREPLACE\b(?!\s*\()', re.I)
 FORBIDDEN_PRAGMA = re.compile(r'\bPRAGMA\b', re.I)
+# 危险函数 / 出站文件 / 延时函数黑名单（SQLite 与 MySQL 都覆盖）
+DANGEROUS_FUNCS = re.compile(
+    r'\b(load_extension|readfile|writefile|edit|fts3_tokenizer|randomblob|zeroblob|'
+    r'sleep|benchmark|load_file|get_lock|release_lock|sys_eval|pg_sleep|into\s+(outfile|dumpfile))\b',
+    re.I)
 
 # 单次查询的保护阈值：超时中断、结果集截断
 SQL_TIMEOUT_SECONDS = config.settings.sql_timeout_seconds
@@ -69,8 +76,17 @@ def _strip_literals(sql: str) -> str:
 
 
 def _guard(sql: str):
-    """只读守卫：拦截非 SELECT 语句、多语句注入与写操作关键字。"""
+    """只读守卫：拦截非 SELECT 语句、多语句注入、写操作关键字与危险函数。
+
+    第一层：去字面量/注释后的关键字白名单 + 单语句检查（兼容旧行为）；
+    第二层：sqlglot AST 校验，确认顶层为只读查询且不含 INTO / 危险函数；
+    第三层：执行前 EXPLAIN QUERY PLAN 预检 + 全表扫描行数阈值（见 _precheck）。
+    """
+    if not isinstance(sql, str):
+        raise ValueError('SQL 必须是字符串')
     s = sql.strip()
+    if not s:
+        raise ValueError('SQL 不能为空')
     if s.endswith(';'):
         s = s[:-1].rstrip()
     bare = _strip_literals(s)
@@ -81,7 +97,80 @@ def _guard(sql: str):
     if (FORBIDDEN.search(bare) or FORBIDDEN_REPLACE.search(bare)
             or FORBIDDEN_PRAGMA.search(bare)):
         raise ValueError('检测到写操作关键字，已拒绝')
+    if DANGEROUS_FUNCS.search(bare):
+        raise ValueError('检测到危险函数或文件写出操作，已拒绝')
+    if re.search(r'\bINTO\s+(OUTFILE|DUMPFILE)\b', bare, re.I) or re.search(r'\bINTO\s+@', bare, re.I):
+        raise ValueError('不允许导出文件或写入变量')
+    # AST 级校验（sqlglot 可选依赖，未安装或方言不兼容时退回正则结论）
+    try:
+        import sqlglot
+        from sqlglot import exp
+        statements = [st for st in sqlglot.parse(s, dialect='sqlite') if st is not None]
+        if len(statements) != 1:
+            raise ValueError('不允许多条 SQL 语句')
+        tree = statements[0]
+        if not isinstance(tree, (exp.Select, exp.Union, exp.Subquery, exp.With)):
+            raise ValueError('只允许 SELECT 查询')
+        if list(tree.find_all(exp.Insert, exp.Update, exp.Delete, exp.Drop, exp.Alter, exp.Create,
+                              exp.Command)):
+            raise ValueError('检测到写操作关键字，已拒绝')
+        for fn in tree.find_all(exp.Func):
+            name = (fn.sql_name() or '').lower()
+            if name in {'load_extension', 'readfile', 'writefile', 'edit', 'fts3_tokenizer',
+                        'randomblob', 'zeroblob', 'sleep', 'benchmark', 'load_file',
+                        'get_lock', 'release_lock', 'sys_eval', 'pg_sleep'}:
+                raise ValueError('检测到危险函数或文件写出操作，已拒绝')
+    except ValueError:
+        raise
+    except Exception:
+        pass
     return s
+
+
+def _precheck(sql: str) -> dict:
+    """执行前预检：EXPLAIN QUERY PLAN 验证语句并识别全表扫描；超阈值直接拦截。
+
+    阈值来自系统配置 security.max_scan_rows（默认 50 万行，演示库 6 万行不会误伤；
+    生产可调低到 1 万行，防止一条无过滤条件的大表全扫把库拖死）。
+    """
+    info = {'scanned_tables': [], 'full_scan': [], 'blocked': False}
+    try:
+        import settings_service
+        limit = int((settings_service.get('security') or {}).get('max_scan_rows', 500000))
+    except Exception:
+        limit = 500000
+    try:
+        from tools import _strip_literals as _sl
+        with db.connect() as conn:
+            cur = conn.cursor()
+            cur.execute(f'EXPLAIN QUERY PLAN {sql}')
+            plans = cur.fetchall()
+        scanned = []
+        for row in plans:
+            text = ' '.join(str(x) for x in row[1:]) if len(row) > 1 else str(row)
+            m = re.search(r'\bSCAN\s+(?:TABLE\s+)?[`"]?(\w+)', text, re.I)
+            if m:
+                scanned.append(m.group(1))
+        scanned = list(dict.fromkeys(scanned))
+        info['scanned_tables'] = scanned
+        for table in scanned:
+            try:
+                rows = db.fetchone(f'SELECT COUNT(*) FROM `{table}`')[0]
+            except Exception:
+                continue
+            if rows > limit:
+                info['blocked'] = True
+                info['full_scan'].append({'table': table, 'rows': int(rows)})
+        if info['blocked']:
+            tables = '、'.join(x['table'] for x in info['full_scan'])
+            raise ValueError(f'查询需要全表扫描大表（{tables}）且超过安全阈值 {limit} 行，'
+                             '请增加时间/门店等过滤条件或 LIMIT 后重试')
+    except ValueError:
+        raise
+    except Exception:
+        # EXPLAIN 在某些方言/语句上不支持时，不因预检失败阻断正常查询
+        pass
+    return info
 
 
 def _arm_timeout(conn) -> bool:
@@ -97,9 +186,11 @@ def _arm_timeout(conn) -> bool:
     return True
 
 
-def execute_sql(sql_query: str) -> dict:
+def execute_sql(sql_query: str, username: str = '', history_id: int | None = None) -> dict:
     try:
         sql = _guard(sql_query)
+        _precheck(sql)
+        t_exec = time.perf_counter()
         with db.connect() as conn:
             armed = _arm_timeout(conn)
             try:
@@ -107,6 +198,8 @@ def execute_sql(sql_query: str) -> dict:
             finally:
                 if armed:
                     conn.set_progress_handler(None, 0)
+        exec_elapsed = time.perf_counter() - t_exec
+        _record_slow(sql, exec_elapsed, username, history_id)
     except Exception as e:
         msg = str(e)
         low = msg.lower()
@@ -118,9 +211,15 @@ def execute_sql(sql_query: str) -> dict:
                 'total_rows': 0, 'truncated': False, 'message': msg}
 
     total = len(df)
-    truncated = total > MAX_ROWS
+    limit_rows = MAX_ROWS
+    try:
+        import settings_service
+        limit_rows = min(MAX_ROWS, int((settings_service.get('security') or {}).get('max_result_rows', MAX_ROWS)))
+    except Exception:
+        pass
+    truncated = total > limit_rows
     if truncated:
-        df = df.head(MAX_ROWS)
+        df = df.head(limit_rows)
     return {
         'success': True,
         'data': df.to_dict(orient='records'),
@@ -128,9 +227,29 @@ def execute_sql(sql_query: str) -> dict:
         'row_count': len(df),
         'total_rows': total,
         'truncated': truncated,
-        'message': (f'查询成功，共 {total} 行；结果过多，仅返回前 {MAX_ROWS} 行'
+        'message': (f'查询成功，共 {total} 行；结果过多，仅返回前 {limit_rows} 行'
                     if truncated else f'查询成功，共 {total} 行'),
     }
+
+
+def _record_slow(sql: str, elapsed: float, username: str = '', history_id: int | None = None) -> None:
+    """慢查询识别：超过阈值写入 slow_queries，供监控页与告警使用。"""
+    try:
+        import settings_service
+        import store
+        threshold_ms = int((settings_service.get('alert') or {}).get('slow_query_ms', 4000))
+        if elapsed * 1000 < threshold_ms:
+            return
+        with store.conn() as c:
+            c.execute('''INSERT INTO slow_queries(ts,username,sql,elapsed,history_id)
+                         VALUES(?,?,?,?,?)''',
+                      (store.now_iso(), username or '', sql[:2000], round(elapsed, 3), history_id))
+            c.execute('''INSERT INTO alerts(ts,level,title,detail) VALUES(?,?,?,?)''',
+                      (store.now_iso(), 'warning', '慢查询',
+                       f'{elapsed*1000:.0f}ms：{sql[:160]}'))
+            c.commit()
+    except Exception:
+        pass
 
 
 def get_statistics(data_json: str) -> dict:
@@ -233,7 +352,7 @@ def _apply_formats(path, kinds) -> None:
     wb.save(path)
 
 
-def export_to_excel(data_json: str, filename: str = None) -> dict:
+def export_to_excel(data_json: str, filename: str = None, owner: str = '') -> dict:
     try:
         df = pd.DataFrame(json.loads(data_json))
         kinds = _column_kinds(df)
@@ -242,6 +361,16 @@ def export_to_excel(data_json: str, filename: str = None) -> dict:
         path = REPORTS_DIR / name
         df.to_excel(path, index=False)
         _apply_formats(path, kinds)
+        if owner:
+            try:
+                import store
+                with store.conn() as c:
+                    c.execute('''INSERT OR REPLACE INTO file_owners(path,username,kind,created_at)
+                                 VALUES(?,?,?,?)''',
+                              (str(path.resolve()), owner, 'excel', store.now_iso()))
+                    c.commit()
+            except Exception:
+                pass
         return {'success': True, 'path': str(path), 'message': 'Excel 已导出'}
     except Exception as e:
         return {'success': False, 'message': str(e)}

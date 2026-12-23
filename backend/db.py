@@ -28,8 +28,37 @@ MYSQL_CONFIG = {
     'write_timeout': 10,
 }
 
+# 运行时数据源（管理端在线切换，不重启）；None 表示使用 .env 默认配置
+_ACTIVE: dict | None = None
+
+
+def configure(ds: dict | None) -> None:
+    """切换当前生效的数据源；传 None 恢复 .env 默认配置。"""
+    global _ACTIVE
+    _ACTIVE = dict(ds) if ds else None
+    if _ACTIVE and _ACTIVE.get('db_type') == 'mysql':
+        MYSQL_CONFIG.update({
+            'host': _ACTIVE.get('host') or '127.0.0.1',
+            'port': int(_ACTIVE.get('port') or 3306),
+            'user': _ACTIVE.get('username') or 'root',
+            'password': _ACTIVE.get('password') or '',
+            'database': _ACTIVE.get('database') or 'enterprise_query',
+        })
+
+
+def active_info() -> dict | None:
+    return dict(_ACTIVE) if _ACTIVE else None
+
+
+def _sqlite_path() -> str:
+    if _ACTIVE and (_ACTIVE.get('db_type') or 'sqlite') == 'sqlite' and _ACTIVE.get('database'):
+        return _ACTIVE['database']
+    return config.DATABASE_PATH
+
 
 def is_mysql() -> bool:
+    if _ACTIVE:
+        return _ACTIVE.get('db_type') == 'mysql'
     return DB_TYPE == 'mysql'
 
 
@@ -44,7 +73,7 @@ def connect() -> Iterator[Any]:
         finally:
             conn.close()
     else:
-        conn = sqlite3.connect(config.DATABASE_PATH)
+        conn = sqlite3.connect(_sqlite_path())
         try:
             yield conn
         finally:
@@ -111,4 +140,6 @@ def db_label() -> str:
     """给前端显示的数据库标签。"""
     if is_mysql():
         return f"MySQL {MYSQL_CONFIG['host']}:{MYSQL_CONFIG['port']}/{MYSQL_CONFIG['database']}"
+    if _ACTIVE and _ACTIVE.get('name'):
+        return f"{_ACTIVE['name']} ({_ACTIVE.get('database') or 'enterprise.db'})"
     return 'SQLite (enterprise.db)'

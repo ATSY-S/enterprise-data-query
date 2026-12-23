@@ -10,6 +10,9 @@
           <el-radio-button value="bar">柱状</el-radio-button>
           <el-radio-button value="line">折线</el-radio-button>
           <el-radio-button value="pie">饼图</el-radio-button>
+          <el-radio-button v-if="chart.suggest_dual" value="dual">双轴</el-radio-button>
+          <el-radio-button v-if="chart.scatter_points?.length" value="scatter">散点</el-radio-button>
+          <el-radio-button v-if="chart.radar_ok" value="radar">雷达</el-radio-button>
         </el-radio-group>
         <!-- 多系列默认不标数值（会糊），给一个开关让用户自己决定 -->
         <el-button v-if="localType !== 'pie'" size="small"
@@ -62,13 +65,13 @@ import { ElMessage } from 'element-plus'
 // 按需引入：只装本系统用得到的三种图与七个组件，
 // 整包 echarts 是 1.1MB，按需后约 1/3（PNG 导出依赖 CanvasRenderer）
 import * as echarts from 'echarts/core'
-import { BarChart, LineChart, PieChart } from 'echarts/charts'
+import { BarChart, LineChart, PieChart, ScatterChart, RadarChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent, LegendComponent, DataZoomComponent,
-         AxisPointerComponent, TitleComponent, GraphicComponent } from 'echarts/components'
+         AxisPointerComponent, TitleComponent, GraphicComponent, RadarComponent } from 'echarts/components'
 import { CanvasRenderer, SVGRenderer } from 'echarts/renderers'
 
-echarts.use([BarChart, LineChart, PieChart, GridComponent, TooltipComponent, LegendComponent,
-             DataZoomComponent, AxisPointerComponent, TitleComponent, GraphicComponent,
+echarts.use([BarChart, LineChart, PieChart, ScatterChart, RadarChart, GridComponent, TooltipComponent, LegendComponent,
+             DataZoomComponent, AxisPointerComponent, TitleComponent, GraphicComponent, RadarComponent,
              CanvasRenderer, SVGRenderer])
 
 const props = defineProps({
@@ -127,13 +130,15 @@ function pieItems(labels, s) {
 }
 
 // 后端给了 x_col 才谈得上“点柱子回表筛行”；没有就说明是旧数据，别让用户点了没反应
-const canDrill = computed(() => !!props.chart?.x_col)
+const canDrill = computed(() => !!props.chart?.x_col &&
+  ['bar', 'line', 'pie'].includes(localType.value))
 
 // 多系列折线开数值标签时要给末端标签腾纵向空间：
 // 340px 高时 42.8万 与 35.4万 会挨在一起，被自动隐藏掉一个
 // 饼图例外：环半径按画布高算，340px 时环只有 140px，外圈标签挤成一串，给到 380
 const smallHeight = computed(() => {
   if (localType.value === 'pie') return 380
+  if (localType.value === 'radar' || localType.value === 'scatter') return 360
   return labelPlan() === 'end' ? 420 : 340
 })
 
@@ -212,7 +217,8 @@ const pieHint = computed(() => {
 // 不改画法（自动加双轴要按系列配单位，多系列混单位反而更乱），改为直说。
 const scaleHint = computed(() => {
   const s = props.chart?.series || []
-  if (localType.value === 'pie' || s.length < 2) return ''
+  if (localType.value === 'pie' || localType.value === 'dual' || localType.value === 'scatter'
+      || localType.value === 'radar' || s.length < 2) return ''
   const maxOf = ser => Math.max(0, ...(ser.data || []).map(v => {
     const n = Array.isArray(v) ? Number(v[1]) : Number(v)
     return Number.isFinite(n) ? Math.abs(n) : 0
@@ -293,6 +299,76 @@ function option(big = false, view = null) {
                        textStyle: { color: '#6b7280', fontSize: 11 }, type: 'scroll' } : { show: false },
     grid: { left: 12, right: endLabel ? 84 : 20, top: multi ? 44 : 26,
             bottom: hasZoom ? 76 : 42, containLabel: true },
+  }
+  if (type === 'scatter' && (c.scatter_points || []).length) {
+    return {
+      ...base,
+      legend: { show: false },
+      tooltip: { ...base.tooltip, trigger: 'item',
+                 formatter: p => `${p.data?.[2] || ''}<br/>${c.scatter_x_name || 'X'}：${thousands(p.data?.[0])}<br/>${c.scatter_y_name || 'Y'}：${thousands(p.data?.[1])}` },
+      xAxis: { type: 'value', name: c.scatter_x_name || '', nameLocation: 'middle', nameGap: 26,
+               axisLabel: { color: '#6b7280', fontSize: 11, formatter: v => compact(v) },
+               splitLine: { lineStyle: { color: '#eef2f7' } } },
+      yAxis: { type: 'value', name: c.scatter_y_name || '', axisLabel: { color: '#9ca3af', fontSize: 11, formatter: v => compact(v) },
+               splitLine: { lineStyle: { color: '#eef2f7' } } },
+      grid: { left: 16, right: 24, top: 36, bottom: 44, containLabel: true },
+      series: [{ type: 'scatter', name: c.scatter_y_name || '数据点',
+                 data: c.scatter_points, symbolSize: 11,
+                 itemStyle: { color: '#2563eb', opacity: 0.75 } }],
+    }
+  }
+  if (type === 'radar') {
+    const maxOf = Math.max(1, ...series.flatMap(s => (s.data || []).map(v => Number(v) || 0)))
+    const rendered = series.slice(0, 6)
+    return {
+      ...base,
+      tooltip: { ...base.tooltip, trigger: 'item' },
+      legend: { show: rendered.length > 1, top: 2, right: 4, icon: 'roundRect', itemWidth: 10, itemHeight: 8,
+                textStyle: { color: '#6b7280', fontSize: 11 } },
+      radar: {
+        indicator: labels.map(l => ({ name: String(l), max: maxOf * 1.1 })),
+        radius: '62%', center: ['50%', '54%'],
+        axisName: { color: '#6b7280', fontSize: 11 },
+        splitLine: { lineStyle: { color: '#e5e7eb' } },
+        splitArea: { areaStyle: { color: ['#f8fbff', '#ffffff'] } },
+      },
+      series: [{ type: 'radar', data: rendered.map((s, i) => ({
+        name: s.name, value: (s.data || []).map(v => Number(v) || 0),
+        itemStyle: { color: PALETTE[i % PALETTE.length] },
+        areaStyle: { opacity: 0.12 }, lineStyle: { width: 2 },
+      })) }],
+    }
+  }
+  if (type === 'dual') {
+    const names = series.map(s => s.name)
+    return {
+      ...base,
+      legend: { top: 2, right: 4, icon: 'roundRect', itemWidth: 10, itemHeight: 8,
+                textStyle: { color: '#6b7280', fontSize: 11 } },
+      tooltip: { ...base.tooltip, valueFormatter: thousands },
+      grid: { left: 12, right: 18, top: 44, bottom: hasZoom ? 76 : 42, containLabel: true },
+      xAxis: {
+        type: 'category', data: labels, name: c.x_name || '', nameLocation: 'middle',
+        nameGap: hasZoom ? 46 : 30, nameTextStyle: { color: '#9ca3af', fontSize: 11 },
+        axisLabel: { color: '#6b7280', fontSize: 11, interval: 'auto', hideOverlap: true },
+        axisLine: { lineStyle: { color: '#d1d5db' } }, axisTick: { show: false },
+      },
+      yAxis: [
+        { type: 'value', name: names[0] || '', nameTextStyle: { color: '#9ca3af', fontSize: 11 },
+          axisLabel: { color: '#9ca3af', fontSize: 11, formatter: v => compact(v) },
+          splitLine: { lineStyle: { color: '#eef2f7' } } },
+        { type: 'value', name: names[1] || '', nameTextStyle: { color: '#9ca3af', fontSize: 11 },
+          axisLabel: { color: '#9ca3af', fontSize: 11, formatter: v => compact(v) },
+          splitLine: { show: false } },
+      ],
+      dataZoom: hasZoom ? [{ type: 'inside', start: 0, end: 100 }, { type: 'slider', height: 16, bottom: 6, showDetail: false }] : [],
+      series: series.map((s, si) => ({
+        name: s.name, type: si === 0 ? 'bar' : 'line', yAxisIndex: si === 0 ? 0 : 1,
+        data: s.data, smooth: true, barMaxWidth: 48,
+        itemStyle: { borderRadius: si === 0 ? [4, 4, 0, 0] : 0 },
+        symbolSize: 6, lineStyle: { width: 2 },
+      })),
+    }
   }
   if (type === 'pie') {
     const name = series[0]?.name || '数值'

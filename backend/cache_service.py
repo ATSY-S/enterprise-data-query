@@ -63,21 +63,27 @@ CACHE_ENABLED = config.settings.app_env != 'test'
 cache = LRUCache(capacity=200)
 
 
-def make_key(sql: str) -> str:
-    """SQL 规范化后取哈希作为 key。"""
+def make_key(sql: str, scope: str = '') -> str:
+    """SQL 规范化 + 权限作用域 取哈希作为 key。
+
+    缓存键必须带用户/数据权限维度：脱敏与行级权限上线后，同一条 SQL
+    对管理员与普通用户的结果不同，只按 SQL 做 key 会把高权限结果给到低权限用户。
+    """
     normalized = ' '.join(sql.strip().lower().split())
+    if scope:
+        normalized += '||' + scope
     return hashlib.sha256(normalized.encode('utf-8')).hexdigest()
 
 
-def get_cached(sql: str) -> Optional[dict]:
+def get_cached(sql: str, scope: str = '') -> Optional[dict]:
     if not CACHE_ENABLED:
         return None
-    return cache.get(make_key(sql))
+    return cache.get(make_key(sql, scope))
 
 
-def set_cached(sql: str, value: dict) -> None:
+def set_cached(sql: str, value: dict, scope: str = '') -> None:
     if CACHE_ENABLED:
-        cache.set(make_key(sql), value)
+        cache.set(make_key(sql, scope), value)
 
 
 def invalidate() -> None:

@@ -270,9 +270,29 @@ def build_chart(rows: list, columns: list, title: str = '查询结果', hint: st
         note = f'共 {total} 行，图中展示前 {MAX_CHART_ROWS} 行'
 
     series = _series_from(df, measures, measures[:3])
-    return _payload(chart_type, _clean_title(title, hint), labels_txt, series,
-                    _label_key(label_col), _label_key(measures[0]), total, note,
-                    x_col=str(label_col))
+    payload = _payload(chart_type, _clean_title(title, hint), labels_txt, series,
+                       _label_key(label_col), _label_key(measures[0]), total, note,
+                       x_col=str(label_col))
+    # ---- 扩展图型：散点（双指标关系）与双轴（量级差异大） ----
+    if len(measures) >= 2 and dims and len(df) >= 2:
+        try:
+            xs = pd.to_numeric(df[measures[0]], errors='coerce')
+            ys = pd.to_numeric(df[measures[1]], errors='coerce')
+            label_col2 = dims[0] if dims else label_col
+            pts = []
+            for i in range(min(len(df), 500)):
+                x, y = xs.iloc[i], ys.iloc[i]
+                if pd.notna(x) and pd.notna(y):
+                    pts.append([float(x), float(y), str(df[label_col2].iloc[i])])
+            if len(pts) >= 2:
+                payload['scatter_points'] = pts
+                payload['scatter_x_name'] = _label_key(measures[0])
+                payload['scatter_y_name'] = _label_key(measures[1])
+        except Exception:
+            pass
+    # 雷达图适合类别数 3~12 的少量多系列对比
+    payload['radar_ok'] = 3 <= len(labels_txt) <= 12 and 1 <= len(series) <= 6
+    return payload
 
 
 def _payload(chart_type, title, labels, series, x_name, y_name, total, note, pivot_by=None,
@@ -282,6 +302,15 @@ def _payload(chart_type, title, labels, series, x_name, y_name, total, note, piv
     x_col / series_col 是数据库原始列名，专供前端「点图元 → 筛表格」使用：
     图上显示的是中文标签，回表筛选必须用原始列名，否则对不上 key。
     """
+    # 多指标量级差异 >= 50 倍时推荐双轴组合图
+    suggest_dual = False
+    if len(series) >= 2:
+        def _mx(s):
+            vals = [abs(float(v)) for v in (s.get('data') or []) if isinstance(v, (int, float)) and v is not None]
+            return max(vals) if vals else 0
+        maxes = sorted((_mx(s) for s in series), reverse=True)
+        if maxes[0] > 0 and maxes[-1] > 0 and maxes[0] / maxes[-1] >= 50:
+            suggest_dual = True
     return {
         'available': True,
         'type': chart_type,
@@ -296,6 +325,8 @@ def _payload(chart_type, title, labels, series, x_name, y_name, total, note, piv
         'pivot_by': pivot_by,
         'x_col': x_col,
         'series_col': series_col,
+        'types': ['bar', 'line', 'pie'] + (['dual'] if suggest_dual else []) + ['radar'],
+        'suggest_dual': suggest_dual,
     }
 
 

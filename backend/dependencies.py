@@ -1,23 +1,27 @@
-"""FastAPI 依赖注入：鉴权、用户上下文统一在此处理。
-
-路由层只需声明 Depends(get_current_user) / Depends(require_admin)，
-不再每个接口手写 Header 解析和角色判断。
-"""
+"""FastAPI 依赖注入：鉴权、权限点、首次登录改密拦截统一在此处理。"""
 from typing import Annotated
 
-from fastapi import Depends, Header
+from fastapi import Depends, Header, Request
 
 import auth
 from exceptions import AuthenticationError, PermissionDeniedError
 
+# 首次登录强制改密期间仍允许访问的接口
+_CHANGE_PWD_ALLOW = {'/api/me', '/api/auth/change-password', '/api/logout', '/api/notifications',
+                     '/api/notifications/unread-count'}
 
-def get_current_user(authorization: Annotated[str | None, Header()] = None) -> dict:
+
+def get_current_user(request: Request,
+                     authorization: Annotated[str | None, Header()] = None) -> dict:
     """解析 Bearer Token；缺失、伪造或过期一律按未登录处理。"""
     if not authorization or not authorization.startswith('Bearer '):
         raise AuthenticationError()
     user = auth.verify(authorization[7:].strip())
     if not user:
         raise AuthenticationError('登录已过期，请重新登录')
+    if user.get('must_change_password') and request.url.path not in _CHANGE_PWD_ALLOW:
+        raise PermissionDeniedError('首次登录或密码被重置后需先修改密码')
+    user['token'] = authorization[7:].strip()
     return user
 
 
@@ -38,6 +42,15 @@ def require_admin(user: Annotated[dict, Depends(get_current_user)]) -> dict:
     if user['role'] != 'admin':
         raise PermissionDeniedError('仅管理员可执行此操作')
     return user
+
+
+def require_permission(perm: str):
+    """生成权限点依赖：require_permission('metrics:manage')。"""
+    def _dep(user: Annotated[dict, Depends(get_current_user)]) -> dict:
+        import rbac_service
+        rbac_service.require_perm(user, perm)
+        return user
+    return _dep
 
 
 # 常用依赖别名，减少路由层重复声明

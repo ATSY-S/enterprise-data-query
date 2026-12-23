@@ -1,0 +1,1178 @@
+{
+ "generated_at": "2026-12-23",
+ "count": 58,
+ "cases": [
+  {
+   "id": "m001",
+   "category": "分组分析",
+   "question": "2025年1月各品类的销售额从高到低分别是多少？",
+   "oracle_sql": "SELECT p.category, ROUND(SUM(oi.subtotal),2) AS v FROM order_items oi JOIN products p ON oi.product_id=p.id JOIN orders o ON oi.order_id=o.id WHERE o.status='已完成' AND substr(o.order_date,1,7)=? GROUP BY p.category ORDER BY v DESC",
+   "params": [
+    "2025-01"
+   ],
+   "expected": [
+    [
+     "电子产品",
+     671433.0
+    ],
+    [
+     "服装",
+     222740.0
+    ],
+    [
+     "家居",
+     162594.0
+    ],
+    [
+     "食品",
+     54753.0
+    ]
+   ]
+  },
+  {
+   "id": "m002",
+   "category": "分组分析",
+   "question": "2025年2月各品类的销售额从高到低分别是多少？",
+   "oracle_sql": "SELECT p.category, ROUND(SUM(oi.subtotal),2) AS v FROM order_items oi JOIN products p ON oi.product_id=p.id JOIN orders o ON oi.order_id=o.id WHERE o.status='已完成' AND substr(o.order_date,1,7)=? GROUP BY p.category ORDER BY v DESC",
+   "params": [
+    "2025-02"
+   ],
+   "expected": [
+    [
+     "电子产品",
+     564712.0
+    ],
+    [
+     "服装",
+     189261.0
+    ],
+    [
+     "家居",
+     132063.0
+    ],
+    [
+     "食品",
+     47061.0
+    ]
+   ]
+  },
+  {
+   "id": "m003",
+   "category": "分组分析",
+   "question": "2025年3月各品类的销售额从高到低分别是多少？",
+   "oracle_sql": "SELECT p.category, ROUND(SUM(oi.subtotal),2) AS v FROM order_items oi JOIN products p ON oi.product_id=p.id JOIN orders o ON oi.order_id=o.id WHERE o.status='已完成' AND substr(o.order_date,1,7)=? GROUP BY p.category ORDER BY v DESC",
+   "params": [
+    "2025-03"
+   ],
+   "expected": [
+    [
+     "电子产品",
+     1123538.0
+    ],
+    [
+     "服装",
+     339766.0
+    ],
+    [
+     "家居",
+     235531.0
+    ],
+    [
+     "食品",
+     83182.0
+    ]
+   ]
+  },
+  {
+   "id": "m004",
+   "category": "分组分析",
+   "question": "2025年4月各品类的销售额从高到低分别是多少？",
+   "oracle_sql": "SELECT p.category, ROUND(SUM(oi.subtotal),2) AS v FROM order_items oi JOIN products p ON oi.product_id=p.id JOIN orders o ON oi.order_id=o.id WHERE o.status='已完成' AND substr(o.order_date,1,7)=? GROUP BY p.category ORDER BY v DESC",
+   "params": [
+    "2025-04"
+   ],
+   "expected": [
+    [
+     "电子产品",
+     1030012.0
+    ],
+    [
+     "服装",
+     287826.0
+    ],
+    [
+     "家居",
+     192448.0
+    ],
+    [
+     "食品",
+     66284.0
+    ]
+   ]
+  },
+  {
+   "id": "m005",
+   "category": "分组分析",
+   "question": "2025年5月各品类的销售额从高到低分别是多少？",
+   "oracle_sql": "SELECT p.category, ROUND(SUM(oi.subtotal),2) AS v FROM order_items oi JOIN products p ON oi.product_id=p.id JOIN orders o ON oi.order_id=o.id WHERE o.status='已完成' AND substr(o.order_date,1,7)=? GROUP BY p.category ORDER BY v DESC",
+   "params": [
+    "2025-05"
+   ],
+   "expected": [
+    [
+     "电子产品",
+     1294363.0
+    ],
+    [
+     "服装",
+     344296.0
+    ],
+    [
+     "家居",
+     244109.0
+    ],
+    [
+     "食品",
+     85351.0
+    ]
+   ]
+  },
+  {
+   "id": "m006",
+   "category": "分组分析",
+   "question": "2025年6月各品类的销售额从高到低分别是多少？",
+   "oracle_sql": "SELECT p.category, ROUND(SUM(oi.subtotal),2) AS v FROM order_items oi JOIN products p ON oi.product_id=p.id JOIN orders o ON oi.order_id=o.id WHERE o.status='已完成' AND substr(o.order_date,1,7)=? GROUP BY p.category ORDER BY v DESC",
+   "params": [
+    "2025-06"
+   ],
+   "expected": [
+    [
+     "电子产品",
+     1064249.0
+    ],
+    [
+     "服装",
+     296255.0
+    ],
+    [
+     "家居",
+     212228.0
+    ],
+    [
+     "食品",
+     78060.0
+    ]
+   ]
+  },
+  {
+   "id": "m007",
+   "category": "分组分析",
+   "question": "2025年7月各品类的销售额从高到低分别是多少？",
+   "oracle_sql": "SELECT p.category, ROUND(SUM(oi.subtotal),2) AS v FROM order_items oi JOIN products p ON oi.product_id=p.id JOIN orders o ON oi.order_id=o.id WHERE o.status='已完成' AND substr(o.order_date,1,7)=? GROUP BY p.category ORDER BY v DESC",
+   "params": [
+    "2025-07"
+   ],
+   "expected": [
+    [
+     "电子产品",
+     1051736.0
+    ],
+    [
+     "服装",
+     328971.0
+    ],
+    [
+     "家居",
+     213757.0
+    ],
+    [
+     "食品",
+     72408.0
+    ]
+   ]
+  },
+  {
+   "id": "m008",
+   "category": "分组分析",
+   "question": "2025年8月各品类的销售额从高到低分别是多少？",
+   "oracle_sql": "SELECT p.category, ROUND(SUM(oi.subtotal),2) AS v FROM order_items oi JOIN products p ON oi.product_id=p.id JOIN orders o ON oi.order_id=o.id WHERE o.status='已完成' AND substr(o.order_date,1,7)=? GROUP BY p.category ORDER BY v DESC",
+   "params": [
+    "2025-08"
+   ],
+   "expected": [
+    [
+     "电子产品",
+     1080221.0
+    ],
+    [
+     "服装",
+     306599.0
+    ],
+    [
+     "家居",
+     237518.0
+    ],
+    [
+     "食品",
+     81055.0
+    ]
+   ]
+  },
+  {
+   "id": "m009",
+   "category": "分组分析",
+   "question": "2025年9月各品类的销售额从高到低分别是多少？",
+   "oracle_sql": "SELECT p.category, ROUND(SUM(oi.subtotal),2) AS v FROM order_items oi JOIN products p ON oi.product_id=p.id JOIN orders o ON oi.order_id=o.id WHERE o.status='已完成' AND substr(o.order_date,1,7)=? GROUP BY p.category ORDER BY v DESC",
+   "params": [
+    "2025-09"
+   ],
+   "expected": [
+    [
+     "电子产品",
+     1094322.0
+    ],
+    [
+     "服装",
+     327567.0
+    ],
+    [
+     "家居",
+     215393.0
+    ],
+    [
+     "食品",
+     78922.0
+    ]
+   ]
+  },
+  {
+   "id": "m010",
+   "category": "分组分析",
+   "question": "2025年10月各品类的销售额从高到低分别是多少？",
+   "oracle_sql": "SELECT p.category, ROUND(SUM(oi.subtotal),2) AS v FROM order_items oi JOIN products p ON oi.product_id=p.id JOIN orders o ON oi.order_id=o.id WHERE o.status='已完成' AND substr(o.order_date,1,7)=? GROUP BY p.category ORDER BY v DESC",
+   "params": [
+    "2025-10"
+   ],
+   "expected": [
+    [
+     "电子产品",
+     1012649.0
+    ],
+    [
+     "服装",
+     320569.0
+    ],
+    [
+     "家居",
+     256406.0
+    ],
+    [
+     "食品",
+     84188.0
+    ]
+   ]
+  },
+  {
+   "id": "m011",
+   "category": "分组分析",
+   "question": "2025年11月各品类的销售额从高到低分别是多少？",
+   "oracle_sql": "SELECT p.category, ROUND(SUM(oi.subtotal),2) AS v FROM order_items oi JOIN products p ON oi.product_id=p.id JOIN orders o ON oi.order_id=o.id WHERE o.status='已完成' AND substr(o.order_date,1,7)=? GROUP BY p.category ORDER BY v DESC",
+   "params": [
+    "2025-11"
+   ],
+   "expected": [
+    [
+     "电子产品",
+     1485094.0
+    ],
+    [
+     "服装",
+     447714.0
+    ],
+    [
+     "家居",
+     340094.0
+    ],
+    [
+     "食品",
+     116121.0
+    ]
+   ]
+  },
+  {
+   "id": "m012",
+   "category": "分组分析",
+   "question": "2025年12月各品类的销售额从高到低分别是多少？",
+   "oracle_sql": "SELECT p.category, ROUND(SUM(oi.subtotal),2) AS v FROM order_items oi JOIN products p ON oi.product_id=p.id JOIN orders o ON oi.order_id=o.id WHERE o.status='已完成' AND substr(o.order_date,1,7)=? GROUP BY p.category ORDER BY v DESC",
+   "params": [
+    "2025-12"
+   ],
+   "expected": [
+    [
+     "电子产品",
+     1581890.0
+    ],
+    [
+     "服装",
+     428347.0
+    ],
+    [
+     "家居",
+     354184.0
+    ],
+    [
+     "食品",
+     113875.0
+    ]
+   ]
+  },
+  {
+   "id": "m013",
+   "category": "多表关联",
+   "question": "2025年1月各地区的销售额分别是多少？",
+   "oracle_sql": "SELECT s.region, ROUND(SUM(o.actual_amount),2) AS v FROM orders o JOIN stores s ON o.store_id=s.id WHERE o.status='已完成' AND substr(o.order_date,1,7)=? GROUP BY s.region ORDER BY v DESC",
+   "params": [
+    "2025-01"
+   ],
+   "expected": [
+    [
+     "华东",
+     316916.79
+    ],
+    [
+     "华南",
+     242369.19
+    ],
+    [
+     "华北",
+     213645.99
+    ],
+    [
+     "西南",
+     167682.48
+    ],
+    [
+     "华中",
+     124229.09
+    ]
+   ]
+  },
+  {
+   "id": "m014",
+   "category": "多表关联",
+   "question": "2025年2月各地区的销售额分别是多少？",
+   "oracle_sql": "SELECT s.region, ROUND(SUM(o.actual_amount),2) AS v FROM orders o JOIN stores s ON o.store_id=s.id WHERE o.status='已完成' AND substr(o.order_date,1,7)=? GROUP BY s.region ORDER BY v DESC",
+   "params": [
+    "2025-02"
+   ],
+   "expected": [
+    [
+     "西南",
+     220251.86
+    ],
+    [
+     "华东",
+     190530.85
+    ],
+    [
+     "华南",
+     181986.7
+    ],
+    [
+     "华北",
+     162232.19
+    ],
+    [
+     "华中",
+     141532.76
+    ]
+   ]
+  },
+  {
+   "id": "m015",
+   "category": "多表关联",
+   "question": "2025年3月各地区的销售额分别是多少？",
+   "oracle_sql": "SELECT s.region, ROUND(SUM(o.actual_amount),2) AS v FROM orders o JOIN stores s ON o.store_id=s.id WHERE o.status='已完成' AND substr(o.order_date,1,7)=? GROUP BY s.region ORDER BY v DESC",
+   "params": [
+    "2025-03"
+   ],
+   "expected": [
+    [
+     "华南",
+     410657.58
+    ],
+    [
+     "华东",
+     401443.55
+    ],
+    [
+     "华北",
+     345598.82
+    ],
+    [
+     "西南",
+     281951.1
+    ],
+    [
+     "华中",
+     227927.09
+    ]
+   ]
+  },
+  {
+   "id": "m016",
+   "category": "多表关联",
+   "question": "2025年4月各地区的销售额分别是多少？",
+   "oracle_sql": "SELECT s.region, ROUND(SUM(o.actual_amount),2) AS v FROM orders o JOIN stores s ON o.store_id=s.id WHERE o.status='已完成' AND substr(o.order_date,1,7)=? GROUP BY s.region ORDER BY v DESC",
+   "params": [
+    "2025-04"
+   ],
+   "expected": [
+    [
+     "华北",
+     364851.91
+    ],
+    [
+     "华南",
+     331600.1
+    ],
+    [
+     "华东",
+     279620.71
+    ],
+    [
+     "西南",
+     277005.62
+    ],
+    [
+     "华中",
+     223307.34
+    ]
+   ]
+  },
+  {
+   "id": "m017",
+   "category": "多表关联",
+   "question": "2025年5月各地区的销售额分别是多少？",
+   "oracle_sql": "SELECT s.region, ROUND(SUM(o.actual_amount),2) AS v FROM orders o JOIN stores s ON o.store_id=s.id WHERE o.status='已完成' AND substr(o.order_date,1,7)=? GROUP BY s.region ORDER BY v DESC",
+   "params": [
+    "2025-05"
+   ],
+   "expected": [
+    [
+     "华东",
+     511024.47
+    ],
+    [
+     "西南",
+     380127.49
+    ],
+    [
+     "华北",
+     372780.37
+    ],
+    [
+     "华南",
+     354485.5
+    ],
+    [
+     "华中",
+     233603.39
+    ]
+   ]
+  },
+  {
+   "id": "m018",
+   "category": "多表关联",
+   "question": "2025年6月各地区的销售额分别是多少？",
+   "oracle_sql": "SELECT s.region, ROUND(SUM(o.actual_amount),2) AS v FROM orders o JOIN stores s ON o.store_id=s.id WHERE o.status='已完成' AND substr(o.order_date,1,7)=? GROUP BY s.region ORDER BY v DESC",
+   "params": [
+    "2025-06"
+   ],
+   "expected": [
+    [
+     "华南",
+     405325.9
+    ],
+    [
+     "华东",
+     343551.22
+    ],
+    [
+     "华北",
+     296444.35
+    ],
+    [
+     "西南",
+     287739.78
+    ],
+    [
+     "华中",
+     223795.56
+    ]
+   ]
+  },
+  {
+   "id": "m019",
+   "category": "多表关联",
+   "question": "2025年7月各地区的销售额分别是多少？",
+   "oracle_sql": "SELECT s.region, ROUND(SUM(o.actual_amount),2) AS v FROM orders o JOIN stores s ON o.store_id=s.id WHERE o.status='已完成' AND substr(o.order_date,1,7)=? GROUP BY s.region ORDER BY v DESC",
+   "params": [
+    "2025-07"
+   ],
+   "expected": [
+    [
+     "华南",
+     394703.5
+    ],
+    [
+     "华东",
+     328923.18
+    ],
+    [
+     "西南",
+     318692.32
+    ],
+    [
+     "华北",
+     300685.73
+    ],
+    [
+     "华中",
+     224497.79
+    ]
+   ]
+  },
+  {
+   "id": "m020",
+   "category": "多表关联",
+   "question": "2025年8月各地区的销售额分别是多少？",
+   "oracle_sql": "SELECT s.region, ROUND(SUM(o.actual_amount),2) AS v FROM orders o JOIN stores s ON o.store_id=s.id WHERE o.status='已完成' AND substr(o.order_date,1,7)=? GROUP BY s.region ORDER BY v DESC",
+   "params": [
+    "2025-08"
+   ],
+   "expected": [
+    [
+     "华南",
+     448836.59
+    ],
+    [
+     "华东",
+     425843.39
+    ],
+    [
+     "西南",
+     257566.51
+    ],
+    [
+     "华北",
+     256592.16
+    ],
+    [
+     "华中",
+     208162.42
+    ]
+   ]
+  },
+  {
+   "id": "m021",
+   "category": "多表关联",
+   "question": "2025年9月各地区的销售额分别是多少？",
+   "oracle_sql": "SELECT s.region, ROUND(SUM(o.actual_amount),2) AS v FROM orders o JOIN stores s ON o.store_id=s.id WHERE o.status='已完成' AND substr(o.order_date,1,7)=? GROUP BY s.region ORDER BY v DESC",
+   "params": [
+    "2025-09"
+   ],
+   "expected": [
+    [
+     "华东",
+     392817.41
+    ],
+    [
+     "西南",
+     371269.88
+    ],
+    [
+     "华南",
+     348724.37
+    ],
+    [
+     "华北",
+     295684.77
+    ],
+    [
+     "华中",
+     208334.31
+    ]
+   ]
+  },
+  {
+   "id": "m022",
+   "category": "多表关联",
+   "question": "2025年10月各地区的销售额分别是多少？",
+   "oracle_sql": "SELECT s.region, ROUND(SUM(o.actual_amount),2) AS v FROM orders o JOIN stores s ON o.store_id=s.id WHERE o.status='已完成' AND substr(o.order_date,1,7)=? GROUP BY s.region ORDER BY v DESC",
+   "params": [
+    "2025-10"
+   ],
+   "expected": [
+    [
+     "华东",
+     369693.82
+    ],
+    [
+     "华南",
+     341533.22
+    ],
+    [
+     "华北",
+     321567.74
+    ],
+    [
+     "西南",
+     296088.06
+    ],
+    [
+     "华中",
+     230869.99
+    ]
+   ]
+  },
+  {
+   "id": "m023",
+   "category": "多表关联",
+   "question": "2025年11月各地区的销售额分别是多少？",
+   "oracle_sql": "SELECT s.region, ROUND(SUM(o.actual_amount),2) AS v FROM orders o JOIN stores s ON o.store_id=s.id WHERE o.status='已完成' AND substr(o.order_date,1,7)=? GROUP BY s.region ORDER BY v DESC",
+   "params": [
+    "2025-11"
+   ],
+   "expected": [
+    [
+     "华东",
+     538081.7
+    ],
+    [
+     "华南",
+     524090.28
+    ],
+    [
+     "西南",
+     435846.56
+    ],
+    [
+     "华北",
+     367798.16
+    ],
+    [
+     "华中",
+     353536.8
+    ]
+   ]
+  },
+  {
+   "id": "m024",
+   "category": "多表关联",
+   "question": "2025年12月各地区的销售额分别是多少？",
+   "oracle_sql": "SELECT s.region, ROUND(SUM(o.actual_amount),2) AS v FROM orders o JOIN stores s ON o.store_id=s.id WHERE o.status='已完成' AND substr(o.order_date,1,7)=? GROUP BY s.region ORDER BY v DESC",
+   "params": [
+    "2025-12"
+   ],
+   "expected": [
+    [
+     "华东",
+     519445.76
+    ],
+    [
+     "华北",
+     517826.38
+    ],
+    [
+     "华南",
+     493381.0
+    ],
+    [
+     "西南",
+     468246.74
+    ],
+    [
+     "华中",
+     296650.28
+    ]
+   ]
+  },
+  {
+   "id": "m025",
+   "category": "基础筛选",
+   "question": "2025年使用微信支付支付的已完成订单有多少笔？",
+   "oracle_sql": "SELECT COUNT(*) FROM orders WHERE status='已完成' AND payment_method=? AND substr(order_date,1,4)='2025'",
+   "params": [
+    "微信支付"
+   ],
+   "expected": [
+    [
+     3817
+    ]
+   ]
+  },
+  {
+   "id": "m026",
+   "category": "基础筛选",
+   "question": "2025年使用支付宝支付的已完成订单有多少笔？",
+   "oracle_sql": "SELECT COUNT(*) FROM orders WHERE status='已完成' AND payment_method=? AND substr(order_date,1,4)='2025'",
+   "params": [
+    "支付宝"
+   ],
+   "expected": [
+    [
+     3390
+    ]
+   ]
+  },
+  {
+   "id": "m027",
+   "category": "基础筛选",
+   "question": "2025年使用现金支付的已完成订单有多少笔？",
+   "oracle_sql": "SELECT COUNT(*) FROM orders WHERE status='已完成' AND payment_method=? AND substr(order_date,1,4)='2025'",
+   "params": [
+    "现金"
+   ],
+   "expected": [
+    [
+     511
+    ]
+   ]
+  },
+  {
+   "id": "m028",
+   "category": "基础筛选",
+   "question": "2025年使用银行卡支付的已完成订单有多少笔？",
+   "oracle_sql": "SELECT COUNT(*) FROM orders WHERE status='已完成' AND payment_method=? AND substr(order_date,1,4)='2025'",
+   "params": [
+    "银行卡"
+   ],
+   "expected": [
+    [
+     1939
+    ]
+   ]
+  },
+  {
+   "id": "m029",
+   "category": "基础筛选",
+   "question": "上海体验店2025年的已完成订单量是多少？",
+   "oracle_sql": "SELECT COUNT(*) FROM orders WHERE store_id=? AND status='已完成' AND substr(order_date,1,4)='2025'",
+   "params": [
+    1
+   ],
+   "expected": [
+    [
+     457
+    ]
+   ]
+  },
+  {
+   "id": "m030",
+   "category": "基础筛选",
+   "question": "杭州体验店2025年的已完成订单量是多少？",
+   "oracle_sql": "SELECT COUNT(*) FROM orders WHERE store_id=? AND status='已完成' AND substr(order_date,1,4)='2025'",
+   "params": [
+    2
+   ],
+   "expected": [
+    [
+     444
+    ]
+   ]
+  },
+  {
+   "id": "m031",
+   "category": "基础筛选",
+   "question": "南京旗舰店2025年的已完成订单量是多少？",
+   "oracle_sql": "SELECT COUNT(*) FROM orders WHERE store_id=? AND status='已完成' AND substr(order_date,1,4)='2025'",
+   "params": [
+    3
+   ],
+   "expected": [
+    [
+     433
+    ]
+   ]
+  },
+  {
+   "id": "m032",
+   "category": "基础筛选",
+   "question": "苏州体验店2025年的已完成订单量是多少？",
+   "oracle_sql": "SELECT COUNT(*) FROM orders WHERE store_id=? AND status='已完成' AND substr(order_date,1,4)='2025'",
+   "params": [
+    4
+   ],
+   "expected": [
+    [
+     458
+    ]
+   ]
+  },
+  {
+   "id": "m033",
+   "category": "基础筛选",
+   "question": "宁波体验店2025年的已完成订单量是多少？",
+   "oracle_sql": "SELECT COUNT(*) FROM orders WHERE store_id=? AND status='已完成' AND substr(order_date,1,4)='2025'",
+   "params": [
+    5
+   ],
+   "expected": [
+    [
+     466
+    ]
+   ]
+  },
+  {
+   "id": "m034",
+   "category": "基础筛选",
+   "question": "广州旗舰店2025年的已完成订单量是多少？",
+   "oracle_sql": "SELECT COUNT(*) FROM orders WHERE store_id=? AND status='已完成' AND substr(order_date,1,4)='2025'",
+   "params": [
+    6
+   ],
+   "expected": [
+    [
+     461
+    ]
+   ]
+  },
+  {
+   "id": "m035",
+   "category": "基础筛选",
+   "question": "深圳体验店2025年的已完成订单量是多少？",
+   "oracle_sql": "SELECT COUNT(*) FROM orders WHERE store_id=? AND status='已完成' AND substr(order_date,1,4)='2025'",
+   "params": [
+    7
+   ],
+   "expected": [
+    [
+     443
+    ]
+   ]
+  },
+  {
+   "id": "m036",
+   "category": "基础筛选",
+   "question": "东莞体验店2025年的已完成订单量是多少？",
+   "oracle_sql": "SELECT COUNT(*) FROM orders WHERE store_id=? AND status='已完成' AND substr(order_date,1,4)='2025'",
+   "params": [
+    8
+   ],
+   "expected": [
+    [
+     462
+    ]
+   ]
+  },
+  {
+   "id": "m037",
+   "category": "基础筛选",
+   "question": "佛山旗舰店2025年的已完成订单量是多少？",
+   "oracle_sql": "SELECT COUNT(*) FROM orders WHERE store_id=? AND status='已完成' AND substr(order_date,1,4)='2025'",
+   "params": [
+    9
+   ],
+   "expected": [
+    [
+     482
+    ]
+   ]
+  },
+  {
+   "id": "m038",
+   "category": "基础筛选",
+   "question": "厦门体验店2025年的已完成订单量是多少？",
+   "oracle_sql": "SELECT COUNT(*) FROM orders WHERE store_id=? AND status='已完成' AND substr(order_date,1,4)='2025'",
+   "params": [
+    10
+   ],
+   "expected": [
+    [
+     490
+    ]
+   ]
+  },
+  {
+   "id": "m039",
+   "category": "基础筛选",
+   "question": "北京体验店2025年的已完成订单量是多少？",
+   "oracle_sql": "SELECT COUNT(*) FROM orders WHERE store_id=? AND status='已完成' AND substr(order_date,1,4)='2025'",
+   "params": [
+    11
+   ],
+   "expected": [
+    [
+     499
+    ]
+   ]
+  },
+  {
+   "id": "m040",
+   "category": "基础筛选",
+   "question": "天津旗舰店2025年的已完成订单量是多少？",
+   "oracle_sql": "SELECT COUNT(*) FROM orders WHERE store_id=? AND status='已完成' AND substr(order_date,1,4)='2025'",
+   "params": [
+    12
+   ],
+   "expected": [
+    [
+     437
+    ]
+   ]
+  },
+  {
+   "id": "m041",
+   "category": "业务指标",
+   "question": "2024年1月夏日大促的核销率是多少？",
+   "oracle_sql": "SELECT ROUND(SUM(CASE WHEN status='已核销' THEN 1 ELSE 0 END)*1.0/COUNT(id), 4) FROM coupons WHERE activity_id=?",
+   "params": [
+    1
+   ],
+   "expected": [
+    [
+     0.6324
+    ]
+   ]
+  },
+  {
+   "id": "m042",
+   "category": "业务指标",
+   "question": "2024年1月夏日大促的核销率是多少？",
+   "oracle_sql": "SELECT ROUND(SUM(CASE WHEN status='已核销' THEN 1 ELSE 0 END)*1.0/COUNT(id), 4) FROM coupons WHERE activity_id=?",
+   "params": [
+    2
+   ],
+   "expected": [
+    [
+     0.7612
+    ]
+   ]
+  },
+  {
+   "id": "m043",
+   "category": "业务指标",
+   "question": "2024年2月金秋大促的核销率是多少？",
+   "oracle_sql": "SELECT ROUND(SUM(CASE WHEN status='已核销' THEN 1 ELSE 0 END)*1.0/COUNT(id), 4) FROM coupons WHERE activity_id=?",
+   "params": [
+    3
+   ],
+   "expected": [
+    [
+     0.6087
+    ]
+   ]
+  },
+  {
+   "id": "m044",
+   "category": "业务指标",
+   "question": "2024年3月冬日大促的核销率是多少？",
+   "oracle_sql": "SELECT ROUND(SUM(CASE WHEN status='已核销' THEN 1 ELSE 0 END)*1.0/COUNT(id), 4) FROM coupons WHERE activity_id=?",
+   "params": [
+    4
+   ],
+   "expected": [
+    [
+     0.4253
+    ]
+   ]
+  },
+  {
+   "id": "m045",
+   "category": "业务指标",
+   "question": "2024年3月冬日大促的核销率是多少？",
+   "oracle_sql": "SELECT ROUND(SUM(CASE WHEN status='已核销' THEN 1 ELSE 0 END)*1.0/COUNT(id), 4) FROM coupons WHERE activity_id=?",
+   "params": [
+    5
+   ],
+   "expected": [
+    [
+     0.7212
+    ]
+   ]
+  },
+  {
+   "id": "m046",
+   "category": "业务指标",
+   "question": "2024年4月春日大促的核销率是多少？",
+   "oracle_sql": "SELECT ROUND(SUM(CASE WHEN status='已核销' THEN 1 ELSE 0 END)*1.0/COUNT(id), 4) FROM coupons WHERE activity_id=?",
+   "params": [
+    6
+   ],
+   "expected": [
+    [
+     0.7383
+    ]
+   ]
+  },
+  {
+   "id": "m047",
+   "category": "业务指标",
+   "question": "2024年4月春日大促的核销率是多少？",
+   "oracle_sql": "SELECT ROUND(SUM(CASE WHEN status='已核销' THEN 1 ELSE 0 END)*1.0/COUNT(id), 4) FROM coupons WHERE activity_id=?",
+   "params": [
+    7
+   ],
+   "expected": [
+    [
+     0.6769
+    ]
+   ]
+  },
+  {
+   "id": "m048",
+   "category": "业务指标",
+   "question": "2024年5月夏日大促的核销率是多少？",
+   "oracle_sql": "SELECT ROUND(SUM(CASE WHEN status='已核销' THEN 1 ELSE 0 END)*1.0/COUNT(id), 4) FROM coupons WHERE activity_id=?",
+   "params": [
+    8
+   ],
+   "expected": [
+    [
+     0.5361
+    ]
+   ]
+  },
+  {
+   "id": "m049",
+   "category": "业务指标",
+   "question": "2024年6月金秋大促的核销率是多少？",
+   "oracle_sql": "SELECT ROUND(SUM(CASE WHEN status='已核销' THEN 1 ELSE 0 END)*1.0/COUNT(id), 4) FROM coupons WHERE activity_id=?",
+   "params": [
+    9
+   ],
+   "expected": [
+    [
+     0.5952
+    ]
+   ]
+  },
+  {
+   "id": "m050",
+   "category": "业务指标",
+   "question": "2024年6月金秋大促的核销率是多少？",
+   "oracle_sql": "SELECT ROUND(SUM(CASE WHEN status='已核销' THEN 1 ELSE 0 END)*1.0/COUNT(id), 4) FROM coupons WHERE activity_id=?",
+   "params": [
+    10
+   ],
+   "expected": [
+    [
+     0.7525
+    ]
+   ]
+  },
+  {
+   "id": "m051",
+   "category": "业务指标",
+   "question": "2024年7月冬日大促的核销率是多少？",
+   "oracle_sql": "SELECT ROUND(SUM(CASE WHEN status='已核销' THEN 1 ELSE 0 END)*1.0/COUNT(id), 4) FROM coupons WHERE activity_id=?",
+   "params": [
+    11
+   ],
+   "expected": [
+    [
+     0.5328
+    ]
+   ]
+  },
+  {
+   "id": "m052",
+   "category": "业务指标",
+   "question": "2024年8月春日大促的核销率是多少？",
+   "oracle_sql": "SELECT ROUND(SUM(CASE WHEN status='已核销' THEN 1 ELSE 0 END)*1.0/COUNT(id), 4) FROM coupons WHERE activity_id=?",
+   "params": [
+    12
+   ],
+   "expected": [
+    [
+     0.5606
+    ]
+   ]
+  },
+  {
+   "id": "m053",
+   "category": "分组分析",
+   "question": "会员等级为普通的客户有多少位？",
+   "oracle_sql": "SELECT COUNT(*) FROM customers WHERE member_level=?",
+   "params": [
+    "普通"
+   ],
+   "expected": [
+    [
+     275
+    ]
+   ]
+  },
+  {
+   "id": "m054",
+   "category": "分组分析",
+   "question": "会员等级为白金的客户有多少位？",
+   "oracle_sql": "SELECT COUNT(*) FROM customers WHERE member_level=?",
+   "params": [
+    "白金"
+   ],
+   "expected": [
+    [
+     41
+    ]
+   ]
+  },
+  {
+   "id": "m055",
+   "category": "分组分析",
+   "question": "会员等级为金卡的客户有多少位？",
+   "oracle_sql": "SELECT COUNT(*) FROM customers WHERE member_level=?",
+   "params": [
+    "金卡"
+   ],
+   "expected": [
+    [
+     108
+    ]
+   ]
+  },
+  {
+   "id": "m056",
+   "category": "分组分析",
+   "question": "会员等级为银卡的客户有多少位？",
+   "oracle_sql": "SELECT COUNT(*) FROM customers WHERE member_level=?",
+   "params": [
+    "银卡"
+   ],
+   "expected": [
+    [
+     176
+    ]
+   ]
+  },
+  {
+   "id": "m057",
+   "category": "聚合统计",
+   "question": "2024年的已完成订单总量是多少？",
+   "oracle_sql": "SELECT COUNT(*) FROM orders WHERE status='已完成' AND substr(order_date,1,4)=?",
+   "params": [
+    "2024"
+   ],
+   "expected": [
+    [
+     9759
+    ]
+   ]
+  },
+  {
+   "id": "m058",
+   "category": "聚合统计",
+   "question": "2025年的已完成订单总量是多少？",
+   "oracle_sql": "SELECT COUNT(*) FROM orders WHERE status='已完成' AND substr(order_date,1,4)=?",
+   "params": [
+    "2025"
+   ],
+   "expected": [
+    [
+     9657
+    ]
+   ]
+  }
+ ]
+}

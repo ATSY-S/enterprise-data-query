@@ -75,7 +75,7 @@ def get_request(request_id: int) -> dict | None:
 
 
 def preview_file(request_id: int) -> dict:
-    """管理员审核用：预览申请文件的前 5 行，不写库。"""
+    """管理员审核用：预览申请文件的前 5 行与质量校验报告，不写库。"""
     item = get_request(request_id)
     if not item:
         return {'success': False, 'message': '申请不存在'}
@@ -85,14 +85,20 @@ def preview_file(request_id: int) -> dict:
     parsed = parse_upload(p.name, p.read_bytes())
     if not parsed['success']:
         return parsed
+    try:
+        import import_service
+        quality = import_service.validate_quality(parsed['_df'], item['table_name'])
+        report = quality.get('report', {})
+    except Exception as e:
+        report = {'ok': False, 'message': str(e)}
     return {'success': True, 'id': request_id, 'filename': item['filename'],
             'table': item['table_name'], 'rows': parsed['rows'],
             'columns': parsed['columns'], 'preview': parsed['preview'],
-            'reason': item['reason'], 'applicant': item['applicant']}
+            'reason': item['reason'], 'applicant': item['applicant'], 'report': report}
 
 
-def import_approved(request_id: int, reviewer: str) -> dict:
-    """批准后的实际导入：读申请文件 → 写入目标表 → 状态变 imported。"""
+def import_approved(request_id: int, reviewer: str, skip_invalid: bool = False) -> dict:
+    """批准后的实际导入：读申请文件 → 质量校验 → 事务写入 → 状态变 imported。"""
     item = get_request(request_id)
     if not item:
         return {'success': False, 'message': '申请不存在'}
@@ -104,12 +110,21 @@ def import_approved(request_id: int, reviewer: str) -> dict:
     parsed = parse_upload(p.name, p.read_bytes())
     if not parsed['success']:
         return parsed
-    result = import_rows(parsed['_df'], item['table_name'], parsed['columns'])
+    result = import_rows(parsed['_df'], item['table_name'], parsed['columns'],
+                         username=reviewer, source='request', request_id=request_id,
+                         skip_invalid=skip_invalid)
     if result['success']:
         c = _conn()
         c.execute('UPDATE import_requests SET status=?,imported_rows=?,reviewer=? WHERE id=?',
                   ('imported', result['inserted'], reviewer, request_id))
         c.commit(); c.close()
+        try:
+            import notification_service
+            notification_service.notify(item['applicant'], '导入申请已完成',
+                                        f'您的申请 #{request_id}（{item["table_name"]}）已入库 {result["inserted"]} 行。',
+                                        kind='success')
+        except Exception:
+            pass
     return result
 
 
@@ -143,6 +158,14 @@ def review(request_id: int, reviewer: str, approve: bool, note: str = '') -> dic
                  WHERE id=?''',
               (status, reviewer, datetime.now().isoformat(timespec='seconds'), note, request_id))
     c.commit(); c.close()
+    try:
+        import notification_service
+        notification_service.notify(
+            get_request(request_id)['applicant'], '导入申请审批结果',
+            f'您的导入申请 #{request_id} 已{"批准，等待管理员执行入库" if approve else "驳回"}'
+            + (f'：{note}' if note else ''), kind='success' if approve else 'warning')
+    except Exception:
+        pass
     return {'success': True, 'status': status,
             'message': ('已批准' if approve else '已驳回') + f'申请 #{request_id}'}
 

@@ -22,9 +22,16 @@ output/reports/
 output/*.log
 output/*/*.db
 output/eval/*.json
+output/ui_shots/
+output/backups/
+output/load_test_report.json
+output/ui_profile_*/
 data/query_history.db
 data/auth.db
 data/import_uploads/
+
+# 本地演示素材（非项目源码）
+miaoda_demo/
 
 # 编辑器 / 系统
 .vscode/

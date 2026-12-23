@@ -32,13 +32,36 @@ def _metric_expr(meta: dict) -> str:
     return meta.get('field', '')
 
 
-def semantics() -> dict[str, list[dict[str, str]]]:
-    """语义层定义，供前端指标口径页展示。"""
-    return {
-        'metrics': [
-            {'name': k, 'expr': _metric_expr(v), 'desc': v.get('desc', '')}
-            for k, v in METRICS.items()
-        ],
-        'dimensions': [{'name': k, 'desc': v} for k, v in DIMENSIONS.items()],
-        'terms': [{'name': k, 'desc': v} for k, v in TERMS.items()],
-    }
+def semantics(include_unpublished: bool = False) -> dict[str, list[dict[str, str]]]:
+    """语义层定义，供前端指标口径页展示与管理（数据库持久化，默认只返回已发布）。"""
+    try:
+        import semantic_store
+        items = semantic_store.list_items(include_unpublished=include_unpublished)
+        metrics, dims, terms = [], [], []
+        for it in items:
+            if it['kind'] == 'metric':
+                metrics.append({'id': it['id'], 'name': it['name'],
+                                'expr': it['expr'], 'filter': it['filter_sql'],
+                                'desc': it['desc'], 'aliases': it['aliases'],
+                                'status': it['status'], 'version': it['version'],
+                                'updated_by': it['updated_by'], 'updated_at': it['updated_at']})
+            elif it['kind'] == 'dimension':
+                dims.append({'id': it['id'], 'name': it['name'], 'desc': it['desc'],
+                             'aliases': it['aliases'], 'status': it['status'],
+                             'version': it['version'], 'updated_by': it['updated_by'],
+                             'updated_at': it['updated_at']})
+            else:
+                terms.append({'id': it['id'], 'name': it['name'], 'desc': it['desc'],
+                              'aliases': it['aliases'], 'status': it['status'],
+                              'version': it['version'], 'updated_by': it['updated_by'],
+                              'updated_at': it['updated_at']})
+        return {'metrics': metrics, 'dimensions': dims, 'terms': terms}
+    except Exception:
+        return {
+            'metrics': [
+                {'name': k, 'expr': _metric_expr(v), 'desc': v.get('desc', '')}
+                for k, v in METRICS.items()
+            ],
+            'dimensions': [{'name': k, 'desc': v} for k, v in DIMENSIONS.items()],
+            'terms': [{'name': k, 'desc': v} for k, v in TERMS.items()],
+        }

@@ -48,6 +48,8 @@ class Settings(BaseSettings):
     login_window_seconds: int = Field(default=300, ge=10, description='登录失败计数窗口（秒）')
     query_rate_limit: int = Field(default=20, ge=1, le=1000, description='每用户每分钟可发起的模型调用次数')
     query_rate_window: int = Field(default=60, ge=10, description='模型调用限流窗口（秒）')
+    alert_check_seconds: int = Field(default=300, ge=0, le=86400,
+                                       description='后台告警巡检间隔（秒），0 表示关闭')
 
     # 数据库：sqlite（默认）或 mysql
     db_type: str = Field(default='sqlite', description='业务库类型 sqlite/mysql')

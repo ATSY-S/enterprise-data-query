@@ -50,7 +50,12 @@ async function submit() {
   try {
     const r = await axios.post('/api/login', { username: username.value, password: password.value })
     const d = r.data?.data ?? r.data
-    if (d.success) { setToken(d.token); setUser({ username: d.username, role: d.role }); emit('logged', d) }
+    if (d.success) {
+      setToken(d.token)
+      setUser({ username: d.username, role: d.role, display_name: d.display_name || d.username,
+                permissions: d.permissions || [], must_change_password: !!d.must_change_password })
+      emit('logged', d)
+    }
     else error.value = d.message || '登录失败'
   } catch (e) { error.value = '请求失败：' + e.message }
   finally { loading.value = false }

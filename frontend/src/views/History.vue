@@ -2,7 +2,7 @@
   <div>
     <div class="card">
       <div class="card-title"><span class="bar"></span>最近查询
-        <el-tag size="small" type="info" style="margin-left:4px">{{ isAdmin ? '全量留痕' : '我的查询' }}</el-tag>
+        <el-tag size="small" type="info" style="margin-left:4px">{{ canViewAll ? '全量留痕' : '我的查询' }}</el-tag>
       </div>
       <div class="code-tip">每条查询都留痕：问题、生成的 SQL、耗时、失败原因、用户反馈。管理员看全量，普通用户只看自己的。</div>
 
@@ -33,7 +33,7 @@
         <el-button size="small" text @click="reset">重置</el-button>
         <div class="tb-right">
           <el-button size="small" :loading="loading" @click="load">刷新</el-button>
-          <el-button size="small" :loading="exporting" @click="exportCsv">导出 CSV</el-button>
+          <el-button v-if="canExport" size="small" :loading="exporting" @click="exportCsv">导出 CSV</el-button>
         </div>
       </div>
 
@@ -60,7 +60,7 @@
           <el-tag v-else-if="row.feedback === false" type="danger" size="small">没用</el-tag>
           <span v-else class="null-tag">未评价</span>
         </template></el-table-column>
-        <el-table-column v-if="isAdmin" prop="username" label="用户" width="92" />
+        <el-table-column v-if="canViewAll" prop="username" label="用户" width="92" />
         <el-table-column label="操作" width="96" align="right"><template #default="{row}">
           <el-button link size="small" @click.stop="askAgain(row)">再问一次</el-button>
         </template></el-table-column>
@@ -122,7 +122,14 @@ import axios from 'axios'
 import { authHeader, currentUser } from '../auth'
 
 const emit = defineEmits(['go'])
-const isAdmin = computed(() => currentUser()?.role === 'admin')
+const canViewAll = computed(() => {
+  const u = currentUser()
+  return u?.role === 'admin' || (u?.permissions || []).some(p => p === '*' || p === 'history:view_all')
+})
+const canExport = computed(() => {
+  const u = currentUser()
+  return u?.role === 'admin' || (u?.permissions || []).includes('history:export')
+})
 
 const rows = ref([])
 const total = ref(0)

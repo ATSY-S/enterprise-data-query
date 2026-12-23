@@ -129,10 +129,35 @@ TABLE_KEYWORDS = {
 CORE_TABLES = {'orders'}
 
 
-def _select_tables(question: str) -> list[str]:
+def _dynamic_semantics():
+    """优先读取数据库中的语义层（可在线维护）；未初始化时回退到内置默认值。"""
+    try:
+        import semantic_store
+        metrics = semantic_store.metrics_map()
+        dims = semantic_store.dimensions_map()
+        terms = semantic_store.terms_map()
+        if metrics or dims or terms:
+            return metrics, dims, terms
+    except Exception:
+        pass
+    metrics = {}
+    for k, v in METRICS.items():
+        metrics[k] = {
+            'expr': (v.get('formula') or (f"{v['agg']}({v['field']})" if v.get('field') and v.get('agg')
+                                          else v.get('field', ''))),
+            'filter': v.get('filter', ''), 'desc': v.get('desc', ''), 'aliases': [],
+        }
+    return metrics, dict(DIMENSIONS), dict(TERMS)
+
+
+def _select_tables(question: str, allowed_tables: list[str] | None = None) -> list[str]:
     """按问题关键词选表；命中不到时退回全部表，保证不漏。"""
+    if allowed_tables is not None:
+        allowed = set(allowed_tables)
+    else:
+        allowed = set(TABLE_SCHEMAS)
     if not question:
-        return list(TABLE_SCHEMAS)
+        return [t for t in TABLE_SCHEMAS if t in allowed]
     q = question.lower()
     selected = set(CORE_TABLES)
     for table, keywords in TABLE_KEYWORDS.items():
@@ -145,7 +170,7 @@ def _select_tables(question: str) -> list[str]:
         selected.add('products')
     if '地区' in q or '城市' in q or '门店' in q:
         selected.add('stores')
-    return [t for t in TABLE_SCHEMAS if t in selected]
+    return [t for t in TABLE_SCHEMAS if t in selected and t in allowed]
 
 
 def _build_schema(tables: list[str]) -> str:
@@ -159,6 +184,7 @@ def _build_schema(tables: list[str]) -> str:
         dialect = ("方言约定：日期用 strftime('%Y-%m', col) / substr(col,1,7) / date('now')，"
                    "不要用 MySQL 的 DATE_FORMAT、CURDATE()。")
         backend = 'SQLite'
+    metrics, dims, terms = _dynamic_semantics()
     lines = [
         f"数据库为 {backend}，当前问题相关表 {len(tables)} 张。只允许 SELECT，禁止任何 DML/DDL。",
         dialect,
@@ -172,33 +198,68 @@ def _build_schema(tables: list[str]) -> str:
         if any(join.find(f'{t}.') >= 0 for t in table_set):
             lines.append(join)
     lines.extend(["", "业务指标口径（用户提到这些词时严格按此计算）："])
-    for name, meta in METRICS.items():
-        expr = meta.get('formula') or f"{meta['agg']}({meta['field']})"
+    for name, meta in metrics.items():
+        expr = meta.get('expr') or ''
         if meta.get('filter'):
             expr = f"{expr}，筛选条件 {meta['filter']}"
-        lines.append(f"- {name}：{expr}。{meta['desc']}")
+        alias_txt = ''
+        if meta.get('aliases'):
+            alias_txt = '（别名：' + '、'.join(meta['aliases']) + '）'
+        lines.append(f"- {name}：{expr}。{meta.get('desc', '')}{alias_txt}")
     lines.append("")
     lines.append("业务维度与术语：")
-    for name, desc in DIMENSIONS.items():
+    for name, desc in dims.items():
         lines.append(f"- {name}：{desc}")
-    for name, desc in TERMS.items():
+    for name, desc in terms.items():
         lines.append(f"- {name}：{desc}")
     return '\n'.join(lines)
 
 
-def schema_text(question: str | None = None) -> str:
+def schema_text(question: str | None = None,
+                allowed_tables: list[str] | None = None) -> str:
     """生成给大模型看的库结构说明。
 
     question 为空时返回完整 8 张表（兼容旧调用与评测脚本）；
     传入问题时按关键词裁剪，减少提示词长度。
     """
-    tables = _select_tables(question) if question else list(TABLE_SCHEMAS)
+    tables = _select_tables(question, allowed_tables) if question else list(TABLE_SCHEMAS)
+    if allowed_tables is not None:
+        tables = [t for t in tables if t in set(allowed_tables)]
     return _build_schema(tables)
 
 
 def selected_tables(question: str) -> list[str]:
     """暴露给评测：查看裁剪结果。"""
     return _select_tables(question)
+
+
+def trace(question: str, allowed_tables: list[str] | None = None) -> dict:
+    """口径命中溯源：本次问题命中了哪些指标口径、维度、术语与数据表。"""
+    metrics, dims, terms = _dynamic_semantics()
+    q = question or ''
+    hit_metrics, hit_dims, hit_terms = [], [], []
+    for name, meta in metrics.items():
+        aliases = meta.get('aliases') or []
+        if name in q or any(a in q for a in aliases):
+            hit_metrics.append({'name': name, 'expr': meta.get('expr', ''),
+                                'filter': meta.get('filter', ''),
+                                'matched_by': 'name' if name in q else 'alias'})
+    for name in dims:
+        if name in q or any(a in q for a in _aliases_of(name)):
+            hit_dims.append({'name': name, 'desc': dims[name]})
+    for name in terms:
+        if name in q or any(a in q for a in _aliases_of(name)):
+            hit_terms.append({'name': name, 'desc': terms[name]})
+    return {'metrics': hit_metrics, 'dimensions': hit_dims, 'terms': hit_terms,
+            'tables': _select_tables(question, allowed_tables) if question else []}
+
+
+def _aliases_of(name: str) -> list[str]:
+    try:
+        import semantic_store
+        return [a for a, target in semantic_store.aliases_map().items() if target == name]
+    except Exception:
+        return []
 
 
 if __name__ == '__main__':
