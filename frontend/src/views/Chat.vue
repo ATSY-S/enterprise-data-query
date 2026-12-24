@@ -8,7 +8,15 @@
       </div>
       <div class="conv-tip">选中会话后追问可沿用上下文（如「那华东呢」「按月份再看」）。</div>
       <div class="conv-list">
-        <div v-if="!convs.length" class="conv-empty">暂无历史会话</div>
+        <div v-if="convsLoading" class="conv-skeleton">
+          <el-skeleton animated>
+            <template #template>
+              <el-skeleton-item v-for="i in 5" :key="i" variant="text"
+                                style="width:100%;height:22px;margin-bottom:12px;border-radius:6px" />
+            </template>
+          </el-skeleton>
+        </div>
+        <div v-else-if="!convs.length" class="conv-empty">暂无历史会话</div>
         <div v-for="c in convs" :key="c.id" class="conv-item" :class="{ active: activeConv === c.id }" @click="openConversation(c)">
           <div class="conv-title" :title="c.title">{{ c.title }}</div>
           <div class="conv-meta">
@@ -312,6 +320,7 @@ const groupedExamples = computed(() => {
 
 // ---- 会话 ----
 const convs = ref([])
+const convsLoading = ref(true)
 const activeConv = ref(null)
 const fmtConv = v => {
   if (!v) return ''
@@ -323,6 +332,7 @@ async function loadConversations() {
     const r = await axios.get('/api/conversations', { headers: authHeader() })
     convs.value = r.data?.data ?? []
   } catch {}
+  finally { convsLoading.value = false }
 }
 function newConversation() {
   activeConv.value = null
@@ -853,6 +863,7 @@ onMounted(async () => {
 .conv-tip { font-size: 11px; color: var(--muted); padding: 0 12px 8px; line-height: 1.6; border-bottom: 1px dashed var(--border); }
 .conv-list { flex: 1; overflow: auto; padding: 8px; }
 .conv-empty { font-size: 12px; color: #9ca3af; text-align: center; padding: 24px 0; }
+.conv-skeleton { padding: 10px 4px; }
 .conv-item { padding: 8px 10px; border-radius: 8px; cursor: pointer; margin-bottom: 4px; border: 1px solid transparent; }
 .conv-item:hover { background: #f1f6fd; }
 .conv-item.active { background: #e6f1fb; border-color: #bfdbfe; }

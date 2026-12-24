@@ -23,7 +23,8 @@
 
     <div class="card">
       <div class="card-title"><span class="bar"></span>我的申请记录</div>
-      <el-table v-if="rows.length" :data="rows" size="small" stripe>
+      <PageSkeleton v-if="initial" :rows="4" :cols="5" />
+      <el-table v-else-if="rows.length" :data="rows" size="small" stripe>
         <el-table-column prop="id" label="编号" width="70" />
         <el-table-column prop="ts" label="提交时间" width="170" />
         <el-table-column prop="filename" label="文件名" min-width="180" />
@@ -44,16 +45,18 @@
 import { ref, onMounted } from 'vue'
 import axios from 'axios'
 import { authHeader } from '../auth'
+import PageSkeleton from '../components/PageSkeleton.vue'
 const tables = ['orders','order_items','customers','products','stores','activities','coupons']
 const tableLabel = { orders:'订单表', order_items:'订单明细', customers:'客户表', products:'商品表', stores:'门店表', activities:'活动表', coupons:'优惠券表' }
 const form = ref({ table:'', reason:'' })
 const file = ref(null)
-const rows = ref([]), busy = ref(false), msg = ref(''), msgOk = ref(false)
+const rows = ref([]), initial = ref(true), busy = ref(false), msg = ref(''), msgOk = ref(false)
 const statusText = s => ({ pending:'待审批', approved:'已批准', rejected:'已驳回', imported:'已导入' }[s] || s)
 const statusType = s => ({ pending:'warning', approved:'success', rejected:'danger', imported:'success' }[s] || 'info')
 function onFile(f) { file.value = f.raw; form.value.table = '' }
 async function load() {
   try { const r = await axios.get('/api/requests', { headers: authHeader() }); rows.value = r.data?.data ?? [] } catch {}
+  finally { initial.value = false }
 }
 async function submit() {
   if (!file.value || !form.value.table) { msgOk.value=false; msg.value = '请选择文件并指定目标表'; return }

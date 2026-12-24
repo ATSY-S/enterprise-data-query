@@ -29,6 +29,8 @@
         </div>
       </div>
 
+      <PageSkeleton v-if="initial" :rows="8" :cols="6" />
+      <template v-else>
       <el-table v-loading="loading" :data="rows" size="small" stripe>
         <el-table-column prop="ts" label="时间" width="165">
           <template #default="{row}">{{ fmt(row.ts) }}</template>
@@ -56,6 +58,7 @@
         </el-table-column>
       </el-table>
       <div v-if="!rows.length && !loading" class="empty">没有符合条件的审计记录</div>
+      </template>
       <div v-if="total > 0" class="pager">
         <span class="pager-info">共 {{ total }} 条</span>
         <el-pagination :current-page="q.page" :page-size="q.pageSize" :page-sizes="[20, 50, 100]"
@@ -86,8 +89,10 @@ import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import axios from 'axios'
 import { authHeader } from '../auth'
+import PageSkeleton from '../components/PageSkeleton.vue'
 
 const rows = ref([]), total = ref(0), actions = ref([]), loading = ref(false), exporting = ref(false)
+const initial = ref(true)
 const range = ref(null)
 const q = reactive({ username: '', action: '', result: '', keyword: '', page: 1, pageSize: 20 })
 const purgeOpen = ref(false), purgeDays = ref(90), purging = ref(false)
@@ -113,7 +118,7 @@ async function load() {
     total.value = d.total || 0
     actions.value = d.actions || []
   } catch (e) { ElMessage.error('加载审计日志失败：' + (e.message || '')) }
-  finally { loading.value = false }
+  finally { loading.value = false; initial.value = false }
 }
 function search() { q.page = 1; load() }
 function reset() { q.username = ''; q.action = ''; q.result = ''; q.keyword = ''; range.value = null; q.page = 1; load() }

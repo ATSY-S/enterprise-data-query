@@ -104,7 +104,8 @@
         <el-button size="small" style="margin-left:auto" :loading="batchesLoading" @click="loadBatches">刷新</el-button>
       </div>
       <div class="code-tip">每次成功导入生成一个批次（记录插入的 id 区间）。回滚只删除该批次插入的行，不影响导入前后已有数据。</div>
-      <el-table v-loading="batchesLoading" :data="batches" size="small" stripe style="margin-top:10px" empty-text="暂无导入批次">
+      <PageSkeleton v-if="batchesInitial" :rows="4" :cols="6" />
+      <el-table v-else v-loading="batchesLoading" :data="batches" size="small" stripe style="margin-top:10px" empty-text="暂无导入批次">
         <el-table-column label="批次" width="70"><template #default="{row}">#{{ row.id }}</template></el-table-column>
         <el-table-column label="时间" width="160"><template #default="{row}">{{ fmt(row.ts) }}</template></el-table-column>
         <el-table-column label="目标表" width="110"><template #default="{row}">{{ tableLabel[row.table_name] || row.table_name }}</template></el-table-column>
@@ -141,6 +142,7 @@ import { ref, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import axios from 'axios'
 import { authHeader, currentUser } from '../auth'
+import PageSkeleton from '../components/PageSkeleton.vue'
 
 const allowedTables = ['orders', 'order_items', 'customers', 'products', 'stores', 'activities', 'coupons']
 const tableLabel = { orders: '订单表', order_items: '订单明细表', customers: '客户表', products: '商品表', stores: '门店表', activities: '活动表', coupons: '优惠券表' }
@@ -149,7 +151,7 @@ const step = ref(1), file = ref(null), fileName = ref(''), parsed = ref(null)
 const target = ref(''), quality = ref(null)
 const validating = ref(false), busy = ref(false), result = ref(null), tplLoading = ref(false)
 const skipInvalid = ref(false)
-const logs = ref([]), batches = ref([]), batchesLoading = ref(false), rollingId = ref(null)
+const logs = ref([]), batches = ref([]), batchesLoading = ref(false), batchesInitial = ref(true), rollingId = ref(null)
 
 const fmt = v => v ? String(v).replace('T', ' ').slice(0, 19) : '—'
 
@@ -226,7 +228,7 @@ async function loadBatches() {
   if (!isAdmin) return
   batchesLoading.value = true
   try { const r = await axios.get('/api/import/batches', { headers: authHeader() }); batches.value = r.data?.data ?? [] } catch {}
-  finally { batchesLoading.value = false }
+  finally { batchesLoading.value = false; batchesInitial.value = false }
 }
 async function rollback(row) {
   try {

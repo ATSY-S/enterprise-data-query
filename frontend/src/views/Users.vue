@@ -24,7 +24,8 @@
           </el-select>
           <el-button size="small" :loading="loading" style="margin-left:auto" @click="load">刷新</el-button>
         </div>
-        <el-table v-loading="loading" :data="filtered" size="small" stripe>
+        <PageSkeleton v-if="initial" :rows="6" :cols="6" />
+        <el-table v-else v-loading="loading" :data="filtered" size="small" stripe>
           <el-table-column prop="username" label="用户名" width="110">
             <template #default="{row}"><b>{{ row.username }}</b></template>
           </el-table-column>
@@ -67,7 +68,7 @@
             </template>
           </el-table-column>
         </el-table>
-        <div v-if="!filtered.length && !loading" class="empty">没有符合条件的账号</div>
+        <div v-if="!filtered.length && !loading && !initial" class="empty">没有符合条件的账号</div>
       </div>
     </div>
 
@@ -79,7 +80,8 @@
         </div>
         <div class="code-tip">权限点控制「能看到哪些页面、能做哪些操作」；数据范围（行级）与脱敏字段（列级）用于限制业务数据可见范围。
           内置管理员角色不可修改。</div>
-        <el-table :data="roles" size="small" stripe style="margin-top:12px">
+        <PageSkeleton v-if="initial" :rows="4" :cols="5" />
+        <el-table v-else :data="roles" size="small" stripe style="margin-top:12px">
           <el-table-column prop="name" label="角色标识" width="120" />
           <el-table-column prop="label" label="名称" width="130" />
           <el-table-column label="权限点" min-width="300">
@@ -209,10 +211,11 @@ import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import axios from 'axios'
 import { authHeader, currentUser } from '../auth'
+import PageSkeleton from '../components/PageSkeleton.vue'
 
 const tab = ref('users')
 const users = ref([]), roles = ref([]), permList = ref([])
-const loading = ref(false), busy = ref(false)
+const loading = ref(false), initial = ref(true), busy = ref(false)
 const kw = ref(''), roleFilter = ref(''), statusFilter = ref('')
 const me = currentUser()?.username
 
@@ -249,7 +252,7 @@ async function load() {
     roles.value = r.data?.data ?? []
     permList.value = p.data?.data ?? []
   } catch (e) { ElMessage.error('加载失败：' + e.message) }
-  finally { loading.value = false }
+  finally { loading.value = false; initial.value = false }
 }
 
 // ---- 新建 / 编辑 ----

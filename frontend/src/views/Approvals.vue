@@ -4,6 +4,8 @@
       <div class="card-title"><span class="bar"></span>待审批申请 <el-tag v-if="pending.length" type="danger" size="small">{{ pending.length }}</el-tag>
         <el-button size="small" style="margin-left:auto" :loading="loading" @click="load">刷新</el-button>
       </div>
+      <PageSkeleton v-if="initial" :rows="3" :cols="3" />
+      <template v-else>
       <div v-if="!pending.length" class="empty">暂无待审批申请。</div>
       <div v-for="r in pending" :key="r.id" class="req">
         <div class="req-head">
@@ -22,6 +24,7 @@
           <div class="preview-cols">字段：{{ previewData[r.id].columns.join('、') }}</div>
           <!-- 质量校验报告 -->
           <div v-if="previewData[r.id].report" class="quality">
+
             <el-tag size="small" :type="previewData[r.id].report.invalid ? 'warning' : 'success'">
               {{ previewData[r.id].report.invalid ? '存在异常行' : '质量校验通过' }}
             </el-tag>
@@ -38,11 +41,13 @@
           </table>
         </div>
       </div>
+      </template>
     </div>
 
     <div class="card">
       <div class="card-title"><span class="bar"></span>已处理记录</div>
-      <el-table :data="processed" size="small" stripe empty-text="暂无已处理记录">
+      <PageSkeleton v-if="initial" :rows="4" :cols="6" />
+      <el-table v-else :data="processed" size="small" stripe empty-text="暂无已处理记录">
         <el-table-column prop="id" label="编号" width="70" />
         <el-table-column prop="applicant" label="申请人" width="100" />
         <el-table-column prop="filename" label="文件名" min-width="160" />
@@ -92,10 +97,11 @@ import { ref, computed, onMounted } from 'vue'
 import axios from 'axios'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { authHeader } from '../auth'
+import PageSkeleton from '../components/PageSkeleton.vue'
 
 const tableLabel = { orders: '订单表', order_items: '订单明细表', customers: '客户表', products: '商品表', stores: '门店表', activities: '活动表', coupons: '优惠券表' }
 const rows = ref([]), notes = ref({}), previewData = ref({}), importing = ref(null)
-const loading = ref(false), previewing = ref(null), skipMap = ref({}), importResult = ref(null)
+const loading = ref(false), initial = ref(true), previewing = ref(null), skipMap = ref({}), importResult = ref(null)
 const drawerOpen = ref(false), drawerData = ref(null)
 const pending = computed(() => rows.value.filter(r => r.status === 'pending'))
 const processed = computed(() => rows.value.filter(r => r.status !== 'pending'))
@@ -105,7 +111,7 @@ const statusType = s => ({ pending: 'warning', approved: 'success', rejected: 'd
 async function load() {
   loading.value = true
   try { const r = await axios.get('/api/requests', { headers: authHeader() }); rows.value = r.data?.data ?? [] } catch (e) { ElMessage.error(e.message || '加载失败') }
-  finally { loading.value = false }
+  finally { loading.value = false; initial.value = false }
 }
 async function preview(id) {
   previewing.value = id

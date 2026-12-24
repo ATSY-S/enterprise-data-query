@@ -16,7 +16,8 @@
           <el-input v-model="newNote" size="small" placeholder="备注（可选）" style="width:200px" />
           <el-button size="small" type="primary" :loading="saving" @click="add">添加收藏</el-button>
         </div>
-        <el-table v-loading="loading" :data="favs" size="small" stripe style="margin-top:12px" empty-text="还没有收藏，去智能查询页收藏一条试试">
+        <PageSkeleton v-if="initial" :rows="4" :cols="4" />
+        <el-table v-else v-loading="loading" :data="favs" size="small" stripe style="margin-top:12px" empty-text="还没有收藏，去智能查询页收藏一条试试">
           <el-table-column prop="question" label="问题" min-width="300" show-overflow-tooltip />
           <el-table-column prop="note" label="备注" min-width="160" show-overflow-tooltip />
           <el-table-column prop="created_at" label="收藏时间" width="165"><template #default="{row}">{{ fmt(row.created_at) }}</template></el-table-column>
@@ -37,7 +38,8 @@
         </div>
         <div class="code-tip">在查询结果处点击「分享」生成只读快照链接（无需登录即可查看，过期或撤销后失效）。
           普通用户只能看到自己的分享，管理员可查看全部。</div>
-        <el-table v-loading="loading" :data="shares" size="small" stripe style="margin-top:12px" empty-text="还没有生成分享链接">
+        <PageSkeleton v-if="initial" :rows="4" :cols="5" />
+        <el-table v-else v-loading="loading" :data="shares" size="small" stripe style="margin-top:12px" empty-text="还没有生成分享链接">
           <el-table-column prop="question" label="问题" min-width="220" show-overflow-tooltip />
           <el-table-column label="状态" width="90">
             <template #default="{row}">
@@ -68,9 +70,11 @@ import { ref, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import axios from 'axios'
 import { authHeader } from '../auth'
+import PageSkeleton from '../components/PageSkeleton.vue'
 
 const emit = defineEmits(['go'])
 const tab = ref('fav')
+const initial = ref(true)
 const favs = ref([]), shares = ref([])
 const loading = ref(false), saving = ref(false)
 const newQ = ref(''), newNote = ref('')
@@ -86,7 +90,7 @@ async function load() {
     favs.value = f.data?.data ?? []
     shares.value = s.data?.data ?? []
   } catch (e) { ElMessage.error('加载失败：' + (e.message || '')) }
-  finally { loading.value = false }
+  finally { loading.value = false; initial.value = false }
 }
 async function add() {
   if (!newQ.value.trim()) { ElMessage.warning('请输入要收藏的问题'); return }

@@ -14,7 +14,8 @@
         <div class="card-title"><span class="bar"></span>选择评测集并运行</div>
         <div class="code-tip">逐题走完整链路（语义层提示词 → 大模型生成 SQL → 执行 → 与期望值比对），结果落库并用于质量看板。
           全量题目会逐题调用大模型，耗时数分钟，建议先用「题目上限」试跑。</div>
-        <div class="ds-grid" style="margin-top:12px">
+        <PageSkeleton v-if="dsInitial" :kpi="6" :rows="0" />
+        <div v-else class="ds-grid" style="margin-top:12px">
           <div v-for="d in datasets" :key="d.key" class="ds-card" :class="{ active: dataset === d.key }" @click="dataset = d.key">
             <div class="ds-name">{{ d.label }}</div>
             <div class="ds-count">{{ d.count }} 题</div>
@@ -23,6 +24,7 @@
             </div>
           </div>
         </div>
+        <div v-if="!dsInitial && dataset === 'manual' && datasets.length === 0" class="empty" style="padding:20px 0">暂无可用评测集，请稍后重试或检查后端服务</div>
         <div class="flex-row" style="margin-top:16px">
           <span class="muted">题目上限</span>
           <el-input-number v-model="limit" :min="1" :max="500" :step="10" size="small" />
@@ -86,7 +88,8 @@
         <div class="card-title"><span class="bar"></span>历史评测记录
           <el-button size="small" :loading="runsLoading" style="margin-left:auto" @click="loadRuns">刷新</el-button>
         </div>
-        <el-table v-loading="runsLoading" :data="runs" size="small" stripe empty-text="暂无评测记录">
+        <PageSkeleton v-if="runsInitial" :rows="6" :cols="7" />
+        <el-table v-else v-loading="runsLoading" :data="runs" size="small" stripe empty-text="暂无评测记录">
           <el-table-column prop="id" label="编号" width="70" />
           <el-table-column prop="ts" label="时间" width="160"><template #default="{row}">{{ fmt(row.ts) }}</template></el-table-column>
           <el-table-column prop="dataset_label" label="评测集" width="130" />
@@ -111,7 +114,8 @@
           <el-button size="small" :loading="badLoading" style="margin-left:auto" @click="loadBad">刷新</el-button>
         </div>
         <div class="code-tip">用户在查询页标记「没用」的问题会汇总到这里，可一键加入评测用例集，形成「线上反馈 → 评测集 → 回归验证」的闭环。</div>
-        <el-table :data="badcases" size="small" stripe style="margin-top:12px" empty-text="暂无待转化 Badcase">
+        <PageSkeleton v-if="badInitial" :rows="5" :cols="5" />
+        <el-table v-else :data="badcases" size="small" stripe style="margin-top:12px" empty-text="暂无待转化 Badcase">
           <el-table-column prop="question" label="问题" min-width="220" show-overflow-tooltip />
           <el-table-column prop="note" label="用户说明" min-width="150" show-overflow-tooltip />
           <el-table-column prop="username" label="反馈用户" width="95" />
@@ -138,7 +142,8 @@
           <el-button size="small" :loading="casesLoading" @click="loadCases">刷新</el-button>
         </div>
         <div class="code-tip">自定义用例作为「manual」评测集的一部分参与在线评测；期望值可填标量（数字或字符串）或留空（只要求返回非空结果）。</div>
-        <el-table v-loading="casesLoading" :data="cases" size="small" stripe style="margin-top:12px" empty-text="暂无自定义用例">
+        <PageSkeleton v-if="casesInitial" :rows="5" :cols="6" />
+        <el-table v-else v-loading="casesLoading" :data="cases" size="small" stripe style="margin-top:12px" empty-text="暂无自定义用例">
           <el-table-column prop="id" label="编号" width="66" />
           <el-table-column prop="question" label="问题" min-width="220" show-overflow-tooltip />
           <el-table-column prop="expected_value" label="期望值" width="120" show-overflow-tooltip />
@@ -154,7 +159,9 @@
     </div>
 
     <!-- 质量看板 -->
-    <div v-if="tab === 'board'" v-loading="boardLoading">
+    <div v-if="tab === 'board'">
+      <PageSkeleton v-if="boardInitial" :kpi="4" :rows="5" :cols="5" />
+      <div v-else v-loading="boardLoading">
       <div class="kv-grid" style="margin-bottom:16px">
         <div class="kv-item"><div class="l">最近一次准确率</div><div class="v">{{ pct(board.latest?.accuracy) }}</div></div>
         <div class="kv-item"><div class="l">最近一次重试率</div>
@@ -178,6 +185,7 @@
           <el-table-column prop="total" label="总题数" width="90" />
         </el-table>
         <div v-else class="empty" style="padding:26px 0">还没有评测数据，先到「在线评测」跑一次</div>
+      </div>
       </div>
     </div>
 
@@ -235,8 +243,10 @@ import { ref, computed, watch, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import axios from 'axios'
 import { authHeader, currentUser } from '../auth'
+import PageSkeleton from '../components/PageSkeleton.vue'
 
 const tab = ref('run')
+const dsInitial = ref(true), runsInitial = ref(true), badInitial = ref(true), casesInitial = ref(true), boardInitial = ref(true)
 const canManage = computed(() => {
   const u = currentUser()
   return u?.role === 'admin' || (u?.permissions || []).some(p => p === '*' || p === 'eval:manage')
@@ -262,6 +272,7 @@ async function loadDatasets() {
     const r = await axios.get('/api/eval/datasets', { headers: authHeader() })
     datasets.value = r.data?.data ?? []
   } catch (e) { ElMessage.error('加载评测集失败：' + (e.message || '')) }
+  finally { dsInitial.value = false }
 }
 async function runEval() {
   if (!dataset.value) { ElMessage.warning('请选择评测集'); return }
@@ -283,7 +294,7 @@ async function runEval() {
 async function loadRuns() {
   runsLoading.value = true
   try { const r = await axios.get('/api/eval/runs', { headers: authHeader() }); runs.value = r.data?.data ?? [] } catch (e) { ElMessage.error(e.message) }
-  finally { runsLoading.value = false }
+  finally { runsLoading.value = false; runsInitial.value = false }
 }
 async function openRun(row) {
   try {
@@ -297,7 +308,7 @@ async function openRun(row) {
 async function loadBad() {
   badLoading.value = true
   try { const r = await axios.get('/api/eval/badcases', { headers: authHeader() }); badcases.value = r.data?.data ?? [] } catch (e) { ElMessage.error(e.message) }
-  finally { badLoading.value = false }
+  finally { badLoading.value = false; badInitial.value = false }
 }
 function addFromBad(row) {
   caseForm.value = { question: row.question, expected_value: '', expected_sql: row.expected_sql || row.sql || '',
@@ -308,7 +319,7 @@ function addFromBad(row) {
 async function loadCases() {
   casesLoading.value = true
   try { const r = await axios.get('/api/eval/cases', { headers: authHeader() }); cases.value = r.data?.data ?? [] } catch (e) { ElMessage.error(e.message) }
-  finally { casesLoading.value = false }
+  finally { casesLoading.value = false; casesInitial.value = false }
 }
 async function submitCase() {
   if (!caseForm.value.question.trim()) { ElMessage.warning('请填写问题'); return }
@@ -333,7 +344,7 @@ async function removeCase(row) {
 async function loadBoard() {
   boardLoading.value = true
   try { const r = await axios.get('/api/eval/dashboard', { headers: authHeader() }); board.value = r.data?.data ?? {} } catch (e) { ElMessage.error(e.message) }
-  finally { boardLoading.value = false }
+  finally { boardLoading.value = false; boardInitial.value = false }
 }
 
 watch(tab, t => {

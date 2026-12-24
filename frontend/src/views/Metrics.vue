@@ -1,6 +1,7 @@
 <template>
   <div>
-    <div class="card">
+    <PageSkeleton v-if="initial" :kpi="4" :rows="10" :cols="5" />
+    <div v-else class="card">
       <div class="card-title"><span class="bar"></span>业务指标口径
         <el-tag size="small" :type="canManage ? 'success' : 'info'" style="margin-left:4px">{{ canManage ? '可管理' : '只读' }}</el-tag>
         <el-tag size="small" type="info" style="margin-left:4px">数据库持久化 · 版本化</el-tag>
@@ -327,8 +328,10 @@ import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import axios from 'axios'
 import { authHeader } from '../auth'
+import PageSkeleton from '../components/PageSkeleton.vue'
 
 const metrics = ref([]), dimensions = ref([]), terms = ref([])
+const initial = ref(true)
 const canManage = ref(false)
 const fb = ref({})
 const cov = ref({ summary: null, tables: [], gaps: [] })
@@ -369,7 +372,8 @@ async function load() {
   } catch (e) {
     ElMessage.error('加载语义层失败：' + (e.message || ''))
   } finally { loading.value = false }
-  loadCoverage()
+  await loadCoverage()
+  initial.value = false
 }
 
 async function loadCoverage() {

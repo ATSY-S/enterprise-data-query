@@ -25,7 +25,8 @@
           </div>
         </div>
 
-        <el-table :data="items" size="small" stripe style="margin-top:12px">
+        <PageSkeleton v-if="initial" :rows="4" :cols="5" />
+        <el-table v-else :data="items" size="small" stripe style="margin-top:12px">
           <el-table-column prop="name" label="名称" min-width="140">
             <template #default="{row}">
               <b>{{ row.name }}</b>
@@ -70,6 +71,8 @@
           <el-button size="small" :loading="dictLoading" @click="loadDict">刷新</el-button>
         </div>
         <div class="code-tip">字段类型、是否必填、中文说明、外键与示例值；也是导入质量校验、语义层与提示词裁剪的元数据来源。</div>
+        <PageSkeleton v-if="dictInitial" :rows="8" :cols="5" />
+        <template v-else>
         <div v-for="t in filteredDict" :key="t.table" class="dict-table">
           <div class="section-title">{{ t.label }} <code class="mono">{{ t.table }}</code>
             <span class="muted" style="font-weight:400"> · {{ t.rows }} 行 · {{ t.columns.length }} 字段</span></div>
@@ -88,6 +91,7 @@
           </el-table>
         </div>
         <div v-if="!filteredDict.length && !dictLoading" class="empty">没有匹配的表或字段</div>
+        </template>
       </div>
     </div>
 
@@ -99,7 +103,8 @@
         </div>
         <div class="code-tip">备份会把业务库与元数据库（历史、口径、用户、审计等）一致性快照打包为 ZIP，存于 <code>output/backups/</code>。
           恢复前系统会自动再对当前数据做一次备份，可回退。标注「自动」的是后台按策略定时生成的备份（策略在「系统设置 → 告警与保留」调整）。</div>
-        <el-table :data="backups" size="small" stripe style="margin-top:12px" empty-text="暂无备份">
+        <PageSkeleton v-if="backupInitial" :rows="4" :cols="5" />
+        <el-table v-else :data="backups" size="small" stripe style="margin-top:12px" empty-text="暂无备份">
           <el-table-column prop="filename" label="备份文件" min-width="200">
             <template #default="{row}">
               <el-tag v-if="row.auto" size="small" type="primary" effect="plain" style="margin-right:6px">自动</el-tag>
@@ -163,8 +168,10 @@ import { ref, computed, watch, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import axios from 'axios'
 import { authHeader } from '../auth'
+import PageSkeleton from '../components/PageSkeleton.vue'
 
 const tab = ref('ds')
+const initial = ref(true), dictInitial = ref(true), backupInitial = ref(true)
 const items = ref([]), health = ref(null)
 const testResult = ref(null), testingId = ref(null), activatingId = ref(null)
 const backups = ref([]), backingUp = ref(false), restoring = ref('')
@@ -189,6 +196,7 @@ async function load() {
     const d = r.data?.data ?? {}
     items.value = d.items || []; health.value = d.health || null
   } catch (e) { ElMessage.error('加载数据源失败：' + (e.message || '')) }
+  finally { initial.value = false }
 }
 async function test(row) {
   testingId.value = row.id; testResult.value = null
@@ -263,10 +271,11 @@ async function loadDict() {
     const r = await axios.get('/api/dictionary', { headers: authHeader() })
     dict.value = r.data?.data?.tables ?? []
   } catch (e) { ElMessage.error('加载数据字典失败：' + (e.message || '')) }
-  finally { dictLoading.value = false }
+  finally { dictLoading.value = false; dictInitial.value = false }
 }
 async function loadBackups() {
   try { const r = await axios.get('/api/backups', { headers: authHeader() }); backups.value = r.data?.data ?? [] } catch {}
+  finally { backupInitial.value = false }
 }
 async function createBackup() {
   backingUp.value = true

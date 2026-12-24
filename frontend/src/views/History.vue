@@ -37,7 +37,9 @@
         </div>
       </div>
 
-      <el-table v-if="rows.length || loading" v-loading="loading" :data="rows" size="small" stripe
+      <PageSkeleton v-if="initial" :rows="6" :cols="6" />
+      <template v-else>
+      <el-table v-if="rows.length" v-loading="loading" :data="rows" size="small" stripe
                 :row-class-name="rowClass" class="hist-table" @row-click="openDetail">
         <el-table-column prop="ts" label="时间" width="170">
           <template #default="{row}">{{ fmtTs(row.ts) }}</template>
@@ -69,6 +71,7 @@
         <template v-if="dirty">没有符合筛选条件的记录，换个关键词或清掉筛选再看看。</template>
         <template v-else>暂无查询记录，先去「智能查询」问一句吧。</template>
       </div>
+      </template>
 
       <div v-if="total > 0" class="pager">
         <span class="pager-info">共 {{ total }} 条</span>
@@ -120,6 +123,7 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import axios from 'axios'
 import { authHeader, currentUser } from '../auth'
+import PageSkeleton from '../components/PageSkeleton.vue'
 
 const emit = defineEmits(['go'])
 const canViewAll = computed(() => {
@@ -135,6 +139,7 @@ const rows = ref([])
 const total = ref(0)
 const stats = ref({})
 const loading = ref(false)
+const initial = ref(true)
 const exporting = ref(false)
 const detailOpen = ref(false)
 const detail = ref(null)
@@ -169,6 +174,7 @@ async function load() {
     ElMessage.error('加载查询历史失败：' + (e.message || ''))
   } finally {
     loading.value = false
+    initial.value = false
   }
 }
 function search() { q.page = 1; load() }

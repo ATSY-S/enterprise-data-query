@@ -1,5 +1,7 @@
 <template>
   <div>
+    <PageSkeleton v-if="initial" :kpi="8" :rows="8" :cols="5" />
+    <template v-else>
     <div class="flex-row" style="margin-bottom:12px">
       <span class="muted">统计窗口</span>
       <el-radio-group v-model="days" size="small" @change="load">
@@ -146,6 +148,7 @@
         </div>
       </div>
     </div>
+    </template>
   </div>
 </template>
 
@@ -154,9 +157,11 @@ import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import axios from 'axios'
 import { authHeader } from '../auth'
+import PageSkeleton from '../components/PageSkeleton.vue'
 
 const days = ref(7)
 const data = ref({})
+const initial = ref(true)
 const slowQ = ref([]), alerts = ref([])
 const loading = ref(false), includeResolved = ref(false)
 
@@ -178,7 +183,7 @@ async function load() {
     if (data.value.alerts) alerts.value = data.value.alerts
     loadAlerts()
   } catch (e) { ElMessage.error('加载监控数据失败：' + (e.message || '')) }
-  finally { loading.value = false }
+  finally { loading.value = false; initial.value = false }
 }
 async function loadAlerts() {
   try {

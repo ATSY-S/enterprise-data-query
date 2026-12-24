@@ -1,7 +1,8 @@
 <template>
   <div>
     <!-- 经营核心指标：全部来自 /api/stats 实时统计，口径与语义层一致 -->
-    <div class="stats kpi-row">
+    <PageSkeleton v-if="loading" :kpi="4" :rows="0" />
+    <div v-else class="stats kpi-row">
       <div class="stat">
         <div class="label">已完成销售额</div>
         <div class="value">{{ wan(stats.kpis?.sales) }}</div>
@@ -25,7 +26,9 @@
     </div>
 
     <!-- 管理员：待办 + 数据资产 -->
-    <div v-if="isAdmin" class="two-col">
+    <template v-if="isAdmin">
+    <PageSkeleton v-if="loading" :rows="5" :cols="3" />
+    <div v-else class="two-col">
       <div class="card">
         <div class="card-title"><span class="bar"></span>我的待办</div>
         <div class="todo-list">
@@ -59,13 +62,14 @@
             <div class="snum">{{ t.rows.toLocaleString() }} <small>行</small></div>
             <div class="scol">{{ t.columns }} 个字段 · {{ t.name }}</div>
           </div>
-          <div v-if="!tables.length" class="muted">加载中…</div>
+          <div v-if="!tables.length" class="muted">暂无数据源</div>
         </div>
       </div>
     </div>
+    </template>
 
     <!-- 普通用户：使用指引 -->
-    <div class="card" v-if="!isAdmin">
+    <div class="card" v-if="!isAdmin && !loading">
       <div class="card-title"><span class="bar"></span>三步开始使用</div>
       <div class="step-grid">
         <button class="step" @click="$emit('go', 'chat')">
@@ -97,10 +101,12 @@
 import { ref, computed, onMounted } from 'vue'
 import axios from 'axios'
 import { authHeader, currentUser } from '../auth'
+import PageSkeleton from '../components/PageSkeleton.vue'
 
 defineEmits(['go'])
 
 const isAdmin = currentUser()?.role === 'admin'
+const loading = ref(true)
 const stats = ref({})
 const tables = ref([])
 const todo = ref({ pendingRequests: 0, alerts: 0, usefulRate: null, rated: 0, semantic: '—' })
@@ -120,26 +126,30 @@ const tableNames = {
 }
 
 onMounted(async () => {
-  try { const r = await axios.get('/api/stats', { headers: authHeader() }); stats.value = r.data?.data ?? {} } catch {}
-  if (!isAdmin) return
-  const h = { headers: authHeader() }
-  const safe = p => p.catch(() => null)
-  const [tbl, req, alert, fb, sem] = await Promise.all([
-    safe(axios.get('/api/tables', h)),
-    safe(axios.get('/api/requests/pending-count', h)),
-    safe(axios.get('/api/monitor/alerts', h)),
-    safe(axios.get('/api/feedback/stats', h)),
-    safe(axios.get('/api/semantics', h)),
-  ])
-  tables.value = tbl?.data?.data ?? []
-  todo.value.pendingRequests = req?.data?.data?.count ?? 0
-  const alertRows = alert?.data?.data
-  todo.value.alerts = Array.isArray(alertRows) ? alertRows.length : 0
-  const fbData = fb?.data?.data ?? {}
-  todo.value.usefulRate = fbData.useful_rate
-  todo.value.rated = fbData.rated ?? 0
-  const semData = sem?.data?.data ?? {}
-  todo.value.semantic = (semData.metrics?.length || 0) + (semData.dimensions?.length || 0) + (semData.terms?.length || 0)
+  try {
+    try { const r = await axios.get('/api/stats', { headers: authHeader() }); stats.value = r.data?.data ?? {} } catch {}
+    if (!isAdmin) return
+    const h = { headers: authHeader() }
+    const safe = p => p.catch(() => null)
+    const [tbl, req, alert, fb, sem] = await Promise.all([
+      safe(axios.get('/api/tables', h)),
+      safe(axios.get('/api/requests/pending-count', h)),
+      safe(axios.get('/api/monitor/alerts', h)),
+      safe(axios.get('/api/feedback/stats', h)),
+      safe(axios.get('/api/semantics', h)),
+    ])
+    tables.value = tbl?.data?.data ?? []
+    todo.value.pendingRequests = req?.data?.data?.count ?? 0
+    const alertRows = alert?.data?.data
+    todo.value.alerts = Array.isArray(alertRows) ? alertRows.length : 0
+    const fbData = fb?.data?.data ?? {}
+    todo.value.usefulRate = fbData.useful_rate
+    todo.value.rated = fbData.rated ?? 0
+    const semData = sem?.data?.data ?? {}
+    todo.value.semantic = (semData.metrics?.length || 0) + (semData.dimensions?.length || 0) + (semData.terms?.length || 0)
+  } finally {
+    loading.value = false
+  }
 })
 </script>
 
