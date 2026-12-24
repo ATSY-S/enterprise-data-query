@@ -14,6 +14,22 @@ def overview() -> dict[str, Any]:
     date_range = db.fetchone('SELECT MIN(order_date), MAX(order_date) FROM orders')
     result = {**counts, 'date_start': date_range[0], 'date_end': date_range[1]}
     result['db_label'] = db.db_label()
+    # 经营核心指标：口径与语义层一致——销售额/客单价只统计已完成订单；核销率=已核销/已发放
+    try:
+        sales, paid = db.fetchone(
+            "SELECT COALESCE(SUM(actual_amount), 0), COUNT(*) FROM orders WHERE status='已完成'")
+        total_coupons, used = db.fetchone(
+            "SELECT COUNT(*), COALESCE(SUM(CASE WHEN status='已核销' THEN 1 ELSE 0 END), 0) FROM coupons")
+        result['kpis'] = {
+            'sales': round(float(sales or 0), 2),
+            'paid_orders': int(paid or 0),
+            'avg_order': round(float(sales) / paid, 2) if paid else 0,
+            'coupon_rate': round(float(used) / total_coupons, 4) if total_coupons else 0,
+            'coupon_total': int(total_coupons or 0),
+            'coupon_used': int(used or 0),
+        }
+    except Exception:
+        result['kpis'] = {}
     return result
 
 

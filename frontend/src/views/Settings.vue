@@ -99,6 +99,25 @@
           <el-button type="primary" :loading="busy" @click="save(['alert', 'audit_retention_days'])">保存告警与保留配置</el-button>
         </div>
       </div>
+      <div class="card">
+        <div class="card-title"><span class="bar"></span>自动备份策略</div>
+        <div class="code-tip">后端按此策略定时做一致性快照（业务库 + 元数据库），并只保留最近 N 份自动备份；手动备份与恢复前快照不受清理影响。修改后无需重启即生效。</div>
+        <div class="form-grid" style="margin-top:14px">
+          <div class="form-item"><label>启用自动备份</label><el-switch v-model="s.backup.enabled" /></div>
+          <div class="form-item"><label>备份间隔（小时，1~168）</label>
+            <el-input-number v-model="s.backup.interval_hours" :min="1" :max="168" size="small" style="width:100%" /></div>
+          <div class="form-item"><label>自动备份保留份数（1~100）</label>
+            <el-input-number v-model="s.backup.keep_count" :min="1" :max="100" size="small" style="width:100%" /></div>
+        </div>
+        <div class="kv-grid" style="margin-top:14px" v-if="autoInfo">
+          <div class="kv-item"><div class="l">最近一次自动备份</div><div class="v" style="font-size:14px">{{ fmt(autoInfo.last_at) }}</div></div>
+          <div class="kv-item"><div class="l">下次预计备份</div><div class="v" style="font-size:14px">{{ autoInfo.next_at ? fmt(autoInfo.next_at) : '—' }}</div></div>
+          <div class="kv-item"><div class="l">当前自动备份份数</div><div class="v" style="font-size:14px">{{ autoInfo.auto_count ?? 0 }}</div></div>
+        </div>
+        <div style="margin-top:16px">
+          <el-button type="primary" :loading="busy" @click="save(['backup'])">保存自动备份策略</el-button>
+        </div>
+      </div>
     </div>
 
     <!-- 示例问题 -->
@@ -194,9 +213,10 @@ import axios from 'axios'
 import { authHeader } from '../auth'
 
 const tab = ref('llm')
-const s = ref({ llm: {}, password_policy: {}, alert: {}, security: {} })
+const s = ref({ llm: {}, password_policy: {}, alert: {}, security: {}, backup: {} })
 const examples = ref([])
 const cache = ref({})
+const autoInfo = ref(null)
 const keys = ref([]), logs = ref([]), newKey = ref('')
 const loading = ref(false), busy = ref(false), clearing = ref(false)
 const keyOpen = ref(false), keyForm = ref({ name: '', rate_limit: 60 })
@@ -211,6 +231,7 @@ async function load() {
     const d = r.data?.data ?? {}
     s.value = { llm: d.llm || {}, password_policy: d.password_policy || {}, alert: d.alert || {},
       security: d.security || { max_scan_rows: 500000, max_result_rows: 5000 },
+      backup: d.backup || { enabled: true, interval_hours: 24, keep_count: 10 },
       share_default_hours: d.share_default_hours ?? 24, docs_access: d.docs_access || 'admin',
       audit_retention_days: d.audit_retention_days ?? 90,
       agreement_version: d.agreement_version || 'v1.0' }
@@ -224,6 +245,9 @@ async function loadCache() {
 async function loadKeys() {
   try { const r = await axios.get('/api/apikeys', { headers: authHeader() }); keys.value = r.data?.data ?? [] } catch {}
 }
+async function loadAutoBackup() {
+  try { const r = await axios.get('/api/backups/auto', { headers: authHeader() }); autoInfo.value = r.data?.data ?? null } catch {}
+}
 
 async function save(keysToSave) {
   const patch = {}
@@ -233,6 +257,7 @@ async function save(keysToSave) {
     const r = await axios.put('/api/settings', patch, { headers: authHeader() })
     ElMessage.success(r.data?.data?.message || '已保存')
     load()
+    loadAutoBackup()
   } catch (e) { ElMessage.error(e.message || '保存失败') }
   finally { busy.value = false }
 }
@@ -285,7 +310,8 @@ async function showLogs(row) {
 
 watch(tab, t => {
   if (t === 'llm') loadCache()
+  if (t === 'alert') { load(); loadAutoBackup() }
   if (t === 'apikey') loadKeys()
 })
-onMounted(() => { load(); loadCache() })
+onMounted(() => { load(); loadCache(); loadAutoBackup() })
 </script>

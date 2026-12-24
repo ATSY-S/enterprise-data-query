@@ -27,6 +27,7 @@ DEFAULTS: dict[str, Any] = {
     'share_default_hours': 24,
     'docs_access': 'admin',           # admin：仅管理员可访问接口文档；all：所有登录用户
     'security': {'max_scan_rows': 500000, 'max_result_rows': 5000},
+    'backup': {'enabled': True, 'interval_hours': 24, 'keep_count': 10},
     'agreement_version': 'v1.0',
 }
 
@@ -62,6 +63,8 @@ def update(patch: dict, operator: str = 'system') -> dict:
             val = _clean_password(val)
         elif key == 'alert':
             val = _clean_alert(val)
+        elif key == 'backup':
+            val = _clean_backup(val)
         elif key == 'examples':
             val = _clean_examples(val)
         elif key == 'audit_retention_days':
@@ -160,6 +163,23 @@ def _clean_alert(val: dict) -> dict:
     return {'enabled': bool(val.get('enabled', cur['enabled'])),
             'error_rate': rate, 'slow_query_ms': slow,
             'model_fail': bool(val.get('model_fail', cur['model_fail']))}
+
+
+def _clean_backup(val: dict) -> dict:
+    if not isinstance(val, dict):
+        raise ValidationError('backup 必须是对象')
+    cur = get('backup')
+    try:
+        interval = int(val.get('interval_hours', cur['interval_hours']))
+        keep = int(val.get('keep_count', cur['keep_count']))
+    except (TypeError, ValueError):
+        raise ValidationError('自动备份间隔 / 保留份数必须为整数')
+    if not 1 <= interval <= 168:
+        raise ValidationError('自动备份间隔范围 1~168 小时')
+    if not 1 <= keep <= 100:
+        raise ValidationError('自动备份保留份数范围 1~100')
+    return {'enabled': bool(val.get('enabled', cur['enabled'])),
+            'interval_hours': interval, 'keep_count': keep}
 
 
 def _clean_examples(val: Any) -> list[dict]:

@@ -88,6 +88,7 @@ const localType = ref(props.chart?.type || 'bar')
 const labelsOn = ref(defaultLabelsOn(props.chart))
 let smallChart = null
 let bigChart = null
+let themeObserver = null
 // 屏幕上被点掉图例的系列（name → false）。导出照着它隐藏，
 // 否则「所见」是 3 条线、「所得」是 4 条线，对着 PPT 念会念错。
 let legendSel = {}
@@ -232,9 +233,36 @@ const scaleHint = computed(() => {
   return `「${dwarfed.map(d => d.name).join('」「')}」与「${big.name}」量级相差 ${Math.round(big.max / dwarfed[0].max)} 倍以上，`
     + '图上几乎看不出变化，建议单独问这一个指标，或直接看下方明细表'
 })
+// 浅色 / 深色两套图表配色：跟随 html[data-theme]，主题切换时重绘（导出始终用浅色，方便贴进文档）
+const THEMES = {
+  light: {
+    axis: '#6b7280', axisSoft: '#9ca3af', split: '#eef2f7', line: '#d1d5db',
+    tooltipBg: '#ffffff', tooltipBorder: '#d1d5db', tooltipText: '#1f2937',
+    label: '#4b5563', strongLabel: '#334155', stroke: '#ffffff', title: '#1a4d73',
+    legend: '#6b7280', radarSplit: '#e5e7eb', radarArea: ['#f8fbff', '#ffffff'],
+    pieBorder: '#fff', labelLine: '#cbd5e1', mutedSolid: '#cbd5e1', selectBorder: '#1e3a8a',
+    zoomBg: '#f6f8fb', zoomLine: '#dde5f0', zoomArea: '#f1f5fa', zoomSelLine: '#9db9ee',
+    zoomFiller: 'rgba(37,99,235,.10)', zoomSelArea: 'rgba(37,99,235,.08)',
+    zoomHandleBg: '#ffffff', zoomHandleBorder: '#bcd0ea',
+  },
+  dark: {
+    axis: '#94a3b8', axisSoft: '#7f8ea8', split: 'rgba(148,163,184,0.16)', line: '#3b4a63',
+    tooltipBg: '#1e293b', tooltipBorder: '#3b4a63', tooltipText: '#e2e8f0',
+    label: '#cbd5e1', strongLabel: '#e2e8f0', stroke: '#0f172a', title: '#bfdbfe',
+    legend: '#a8b6cc', radarSplit: 'rgba(148,163,184,0.25)', radarArea: ['rgba(37,99,235,0.10)', 'rgba(30,41,59,0.25)'],
+    pieBorder: '#111a2e', labelLine: '#64748b', mutedSolid: '#64748b', selectBorder: '#93c5fd',
+    zoomBg: '#16233d', zoomLine: '#334155', zoomArea: 'rgba(51,65,85,.45)', zoomSelLine: '#60a5fa',
+    zoomFiller: 'rgba(96,165,250,.16)', zoomSelArea: 'rgba(96,165,250,.10)',
+    zoomHandleBg: '#dbeafe', zoomHandleBorder: '#3b82f6',
+  },
+}
+const pal = () => (document.documentElement.getAttribute('data-theme') === 'dark' ? THEMES.dark : THEMES.light)
+
 // labelsLen 由调用方给：导出会按缩放区间截一段数据，
 // 「线尾」是截断后的最后一个点，不能用全量长度算
-function labelConf(ratio, color = '#4b5563', peakIdx = -1, plan = 'all', labelsLen = 0) {
+function labelConf(ratio, color, peakIdx = -1, plan = 'all', labelsLen = 0) {
+  const t = pal()
+  color = color || t.label
   if (plan === 'off') return { show: false }
   const fmt = p => (ratio ? percent(p.value) : compact(p.value))
   // 多系列折线有 12 个月 × 4 条线，逐点标必然叠字（echarts 的 hideOverlap 只管
@@ -245,21 +273,22 @@ function labelConf(ratio, color = '#4b5563', peakIdx = -1, plan = 'all', labelsL
     // 两条线取值接近时末端标签会挨着，加白色描边（halo）保证压在一起也能读
     return { show: true, position: 'right', distance: 7, fontSize: 9, fontWeight: 600,
              align: 'left', verticalAlign: 'middle', color,
-             textBorderColor: '#ffffff', textBorderWidth: 2.5,
+             textBorderColor: t.stroke, textBorderWidth: 2.5,
              formatter: p => (p.dataIndex === last ? fmt(p) : '') }
   }
   if (plan === 'peak') {
     return { show: true, position: 'top', distance: 5, fontSize: 9.5, fontWeight: 600,
-             color: '#334155', textBorderColor: '#ffffff', textBorderWidth: 2.5,
+             color: t.strongLabel, textBorderColor: t.stroke, textBorderWidth: 2.5,
              formatter: p => (p.dataIndex === peakIdx ? fmt(p) : '') }
   }
-  return { show: true, position: 'top', distance: 4, fontSize: 10, color: '#4b5563',
+  return { show: true, position: 'top', distance: 4, fontSize: 10, color: t.label,
            formatter: fmt }
 }
 
 // view 只在导出时传：导出要按屏幕上当前的缩放区间截一段数据；
 // 图型、标签策略、配色都沿用屏幕上的状态，保证「所见即所得」。
 function option(big = false, view = null) {
+  const t = pal()
   const c = props.chart
   const type = localType.value
   const ratio = isRatio(c)
@@ -289,14 +318,14 @@ function option(big = false, view = null) {
     tooltip: {
       trigger: type === 'pie' ? 'item' : 'axis',
       axisPointer: { type: 'shadow' },
-      backgroundColor: '#ffffff', borderColor: '#d1d5db', borderWidth: 1,
-      textStyle: { color: '#1f2937', fontSize: 12 },
+      backgroundColor: t.tooltipBg, borderColor: t.tooltipBorder, borderWidth: 1,
+      textStyle: { color: t.tooltipText, fontSize: 12 },
       extraCssText: 'box-shadow:0 4px 12px rgba(0,0,0,.08);border-radius:6px;',
       valueFormatter: ratio ? percent : thousands,
     },
     // 单系列不画图例：底部那一行只有“销售额”三个字，纯占地方
     legend: multi ? { top: 2, right: 4, icon: 'roundRect', itemWidth: 10, itemHeight: 8,
-                       textStyle: { color: '#6b7280', fontSize: 11 }, type: 'scroll' } : { show: false },
+                       textStyle: { color: t.axis, fontSize: 11 }, type: 'scroll' } : { show: false },
     grid: { left: 12, right: endLabel ? 84 : 20, top: multi ? 44 : 26,
             bottom: hasZoom ? 76 : 42, containLabel: true },
   }
@@ -307,10 +336,10 @@ function option(big = false, view = null) {
       tooltip: { ...base.tooltip, trigger: 'item',
                  formatter: p => `${p.data?.[2] || ''}<br/>${c.scatter_x_name || 'X'}：${thousands(p.data?.[0])}<br/>${c.scatter_y_name || 'Y'}：${thousands(p.data?.[1])}` },
       xAxis: { type: 'value', name: c.scatter_x_name || '', nameLocation: 'middle', nameGap: 26,
-               axisLabel: { color: '#6b7280', fontSize: 11, formatter: v => compact(v) },
-               splitLine: { lineStyle: { color: '#eef2f7' } } },
-      yAxis: { type: 'value', name: c.scatter_y_name || '', axisLabel: { color: '#9ca3af', fontSize: 11, formatter: v => compact(v) },
-               splitLine: { lineStyle: { color: '#eef2f7' } } },
+               axisLabel: { color: t.axis, fontSize: 11, formatter: v => compact(v) },
+               splitLine: { lineStyle: { color: t.split } } },
+      yAxis: { type: 'value', name: c.scatter_y_name || '', axisLabel: { color: t.axisSoft, fontSize: 11, formatter: v => compact(v) },
+               splitLine: { lineStyle: { color: t.split } } },
       grid: { left: 16, right: 24, top: 36, bottom: 44, containLabel: true },
       series: [{ type: 'scatter', name: c.scatter_y_name || '数据点',
                  data: c.scatter_points, symbolSize: 11,
@@ -324,13 +353,13 @@ function option(big = false, view = null) {
       ...base,
       tooltip: { ...base.tooltip, trigger: 'item' },
       legend: { show: rendered.length > 1, top: 2, right: 4, icon: 'roundRect', itemWidth: 10, itemHeight: 8,
-                textStyle: { color: '#6b7280', fontSize: 11 } },
+                textStyle: { color: t.axis, fontSize: 11 } },
       radar: {
         indicator: labels.map(l => ({ name: String(l), max: maxOf * 1.1 })),
         radius: '62%', center: ['50%', '54%'],
-        axisName: { color: '#6b7280', fontSize: 11 },
-        splitLine: { lineStyle: { color: '#e5e7eb' } },
-        splitArea: { areaStyle: { color: ['#f8fbff', '#ffffff'] } },
+        axisName: { color: t.axis, fontSize: 11 },
+        splitLine: { lineStyle: { color: t.radarSplit } },
+        splitArea: { areaStyle: { color: t.radarArea } },
       },
       series: [{ type: 'radar', data: rendered.map((s, i) => ({
         name: s.name, value: (s.data || []).map(v => Number(v) || 0),
@@ -344,21 +373,21 @@ function option(big = false, view = null) {
     return {
       ...base,
       legend: { top: 2, right: 4, icon: 'roundRect', itemWidth: 10, itemHeight: 8,
-                textStyle: { color: '#6b7280', fontSize: 11 } },
+                textStyle: { color: t.axis, fontSize: 11 } },
       tooltip: { ...base.tooltip, valueFormatter: thousands },
       grid: { left: 12, right: 18, top: 44, bottom: hasZoom ? 76 : 42, containLabel: true },
       xAxis: {
         type: 'category', data: labels, name: c.x_name || '', nameLocation: 'middle',
-        nameGap: hasZoom ? 46 : 30, nameTextStyle: { color: '#9ca3af', fontSize: 11 },
-        axisLabel: { color: '#6b7280', fontSize: 11, interval: 'auto', hideOverlap: true },
-        axisLine: { lineStyle: { color: '#d1d5db' } }, axisTick: { show: false },
+        nameGap: hasZoom ? 46 : 30, nameTextStyle: { color: t.axisSoft, fontSize: 11 },
+        axisLabel: { color: t.axis, fontSize: 11, interval: 'auto', hideOverlap: true },
+        axisLine: { lineStyle: { color: t.line } }, axisTick: { show: false },
       },
       yAxis: [
-        { type: 'value', name: names[0] || '', nameTextStyle: { color: '#9ca3af', fontSize: 11 },
-          axisLabel: { color: '#9ca3af', fontSize: 11, formatter: v => compact(v) },
-          splitLine: { lineStyle: { color: '#eef2f7' } } },
-        { type: 'value', name: names[1] || '', nameTextStyle: { color: '#9ca3af', fontSize: 11 },
-          axisLabel: { color: '#9ca3af', fontSize: 11, formatter: v => compact(v) },
+        { type: 'value', name: names[0] || '', nameTextStyle: { color: t.axisSoft, fontSize: 11 },
+          axisLabel: { color: t.axisSoft, fontSize: 11, formatter: v => compact(v) },
+          splitLine: { lineStyle: { color: t.split } } },
+        { type: 'value', name: names[1] || '', nameTextStyle: { color: t.axisSoft, fontSize: 11 },
+          axisLabel: { color: t.axisSoft, fontSize: 11, formatter: v => compact(v) },
           splitLine: { show: false } },
       ],
       dataZoom: hasZoom ? [{ type: 'inside', start: 0, end: 100 }, { type: 'slider', height: 16, bottom: 6, showDetail: false }] : [],
@@ -384,22 +413,22 @@ function option(big = false, view = null) {
       title: {
         text: compact(total), subtext: '合计' + (c.unit ? `（${c.unit}）` : ''),
         left: 'center', top: big ? '40%' : '38%',
-        textStyle: { fontSize: big ? 20 : 16, fontWeight: 600, color: '#1a4d73' },
-        subtextStyle: { fontSize: 11, color: '#9ca3af' },
+        textStyle: { fontSize: big ? 20 : 16, fontWeight: 600, color: t.title },
+        subtextStyle: { fontSize: 11, color: t.axisSoft },
       },
       tooltip: { ...base.tooltip, trigger: 'item', formatter: p =>
         `${p.name}<br/>${name}：${thousands(p.value)}${c.unit === '%' ? '%' : ''}（${p.percent.toFixed(1)}%）` },
       series: [{
         name, type: 'pie', radius: big ? ['46%', '72%'] : ['42%', '70%'],
         center: ['50%', '48%'], selectedMode: 'single',
-        select: { itemStyle: { borderColor: '#1e3a8a', borderWidth: 3 } },
-        itemStyle: { borderColor: '#fff', borderWidth: 2, borderRadius: 3 },
+        select: { itemStyle: { borderColor: t.selectBorder, borderWidth: 3 } },
+        itemStyle: { borderColor: t.pieBorder, borderWidth: 2, borderRadius: 3 },
         // 合并项一律灰：它是「其余若干项之和」，不是同一维度的取值，
         // 给它一个彩色会让人以为图上多了个类别
         label: { formatter: p => `${p.name}  ${p.percent.toFixed(1)}%`,
-                 fontSize: 11, color: '#374151' },
-        labelLine: { length: 8, length2: 8, lineStyle: { color: '#cbd5e1' } },
-        data: items.map(d => (d.merged ? { ...d, itemStyle: { color: '#cbd5e1' } } : d)),
+                 fontSize: 11, color: t.label },
+        labelLine: { length: 8, length2: 8, lineStyle: { color: t.labelLine } },
+        data: items.map(d => (d.merged ? { ...d, itemStyle: { color: t.mutedSolid } } : d)),
       }],
     }
   }
@@ -407,31 +436,31 @@ function option(big = false, view = null) {
     ...base,
     xAxis: {
       type: 'category', data: labels, name: c.x_name || '', nameLocation: 'middle',
-      nameGap: hasZoom ? 46 : 30, nameTextStyle: { color: '#9ca3af', fontSize: 11 },
-      axisLabel: { color: '#6b7280', fontSize: 11, interval: 'auto', hideOverlap: true },
-      axisLine: { lineStyle: { color: '#d1d5db' } },
+      nameGap: hasZoom ? 46 : 30, nameTextStyle: { color: t.axisSoft, fontSize: 11 },
+      axisLabel: { color: t.axis, fontSize: 11, interval: 'auto', hideOverlap: true },
+      axisLine: { lineStyle: { color: t.line } },
       axisTick: { show: false },
     },
     yAxis: {
-      type: 'value', name: yName, nameTextStyle: { color: '#9ca3af', fontSize: 11 },
+      type: 'value', name: yName, nameTextStyle: { color: t.axisSoft, fontSize: 11 },
       // 折线/趋势图不钉死在 0 上：销售额 1200~1500 的波动不该被压成一条平线
       scale: type === 'line',
-      axisLabel: { color: '#9ca3af', fontSize: 11, formatter: v => ratio ? Math.round(v * 1000) / 10 + '%' : compact(v) },
-      splitLine: { lineStyle: { color: '#eef2f7' } },
+      axisLabel: { color: t.axisSoft, fontSize: 11, formatter: v => ratio ? Math.round(v * 1000) / 10 + '%' : compact(v) },
+      splitLine: { lineStyle: { color: t.split } },
     },
     dataZoom: hasZoom ? [
       { type: 'inside', start: 0, end: 100 },
       // 悬浮滑块：细长、无边框、末端是两个小白手柄。
       // 默认的 14px 蓝把手 + 灰边框在浅色卡片里像贴了块胶布，压得住整张图的清爽。
       { type: 'slider', height: 16, bottom: 6, borderColor: 'transparent',
-        backgroundColor: '#f6f8fb', fillerColor: 'rgba(37,99,235,.10)',
+        backgroundColor: t.zoomBg, fillerColor: t.zoomFiller,
         handleSize: 12, showDetail: false, brushSelect: false,
-        handleStyle: { color: '#ffffff', borderColor: '#bcd0ea', borderWidth: 1,
+        handleStyle: { color: t.zoomHandleBg, borderColor: t.zoomHandleBorder, borderWidth: 1,
                        shadowBlur: 3, shadowColor: 'rgba(37,99,235,.25)' },
-        dataBackground: { lineStyle: { color: '#dde5f0' }, areaStyle: { color: '#f1f5fa' } },
-        selectedDataBackground: { lineStyle: { color: '#9db9ee' },
-                                  areaStyle: { color: 'rgba(37,99,235,.08)' } },
-        textStyle: { color: '#9ca3af', fontSize: 9 } },
+        dataBackground: { lineStyle: { color: t.zoomLine }, areaStyle: { color: t.zoomArea } },
+        selectedDataBackground: { lineStyle: { color: t.zoomSelLine },
+                                  areaStyle: { color: t.zoomSelArea } },
+        textStyle: { color: t.axisSoft, fontSize: 9 } },
     ] : [],
     series: series.map((s, si) => ({
       name: s.name, type, data: s.data, barCategoryGap: '35%',
@@ -451,7 +480,7 @@ function option(big = false, view = null) {
       // 下钻选中态：选中项描边加粗，其余照常显示（不用 highlight，
       // 那会把整张图的坐标轴和其余柱子一起压暗，像蒙了层灰）
       selectedMode: 'single',
-      select: { itemStyle: { color: '#1e3a8a', borderColor: '#1e3a8a', borderWidth: 1 },
+      select: { itemStyle: { color: t.selectBorder, borderColor: t.selectBorder, borderWidth: 1 },
                 lineStyle: { width: 3 } },
     })),
   }
@@ -846,6 +875,9 @@ onMounted(async () => {
   }
   render()
   window.addEventListener('resize', resize)
+  // 深浅色切换时重绘图表，避免深色卡片里还挂着浅色坐标轴 / 白底提示框
+  themeObserver = new MutationObserver(() => render())
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
 })
 function resize() {
   chartWidth.value = smallEl.value?.clientWidth || chartWidth.value
@@ -853,6 +885,7 @@ function resize() {
 }
 onBeforeUnmount(() => {
   window.removeEventListener('resize', resize)
+  themeObserver?.disconnect(); themeObserver = null
   smallEl.value?.removeEventListener('click', onCanvasClick)
   smallChart?.dispose(); bigChart?.dispose()
 })
@@ -904,4 +937,11 @@ watch(zoom, async v => {
 .chart-tip { font-size: 11px; color: #9ca3af; text-align: center; margin-top: 4px; }
 /* 标签被降级时的说明：不能和普通提示一个灰度，否则用户以为是废话 */
 .tip-warn { color: #b45309; }
+/* 深色模式：卡片底色与标题跟随主题，导出仍是浅色底 */
+:global(html[data-theme="dark"] .chart-card) { background: #111a2e; border-color: #243049; }
+:global(html[data-theme="dark"] .chart-title) { color: #bfdbfe; }
+:global(html[data-theme="dark"] .chart-sub),
+:global(html[data-theme="dark"] .chart-tip),
+:global(html[data-theme="dark"] .caret) { color: #8fa3bd; }
+:global(html[data-theme="dark"] .chart-note) { background: #2a2312; border-color: #5c4a1a; color: #fbbf24; }
 </style>

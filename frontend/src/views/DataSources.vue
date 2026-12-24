@@ -98,10 +98,13 @@
           <el-button size="small" type="primary" style="margin-left:auto" :loading="backingUp" @click="createBackup">立即备份</el-button>
         </div>
         <div class="code-tip">备份会把业务库与元数据库（历史、口径、用户、审计等）一致性快照打包为 ZIP，存于 <code>output/backups/</code>。
-          恢复前系统会自动再对当前数据做一次备份，可回退。</div>
+          恢复前系统会自动再对当前数据做一次备份，可回退。标注「自动」的是后台按策略定时生成的备份（策略在「系统设置 → 告警与保留」调整）。</div>
         <el-table :data="backups" size="small" stripe style="margin-top:12px" empty-text="暂无备份">
           <el-table-column prop="filename" label="备份文件" min-width="200">
-            <template #default="{row}"><span class="mono">{{ row.filename }}</span></template>
+            <template #default="{row}">
+              <el-tag v-if="row.auto" size="small" type="primary" effect="plain" style="margin-right:6px">自动</el-tag>
+              <span class="mono">{{ row.filename }}</span>
+            </template>
           </el-table-column>
           <el-table-column label="大小" width="100"><template #default="{row}">{{ row.size_kb }} KB</template></el-table-column>
           <el-table-column prop="created_by" label="创建人" width="100" />

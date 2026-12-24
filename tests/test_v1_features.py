@@ -349,3 +349,47 @@ def test_slow_query_alert_generated():
         with store.conn() as c:
             c.execute("DELETE FROM alerts WHERE title='慢查询告警'")
             c.commit()
+
+
+def test_auto_backup_policy_due_and_retention(client, admin, tmp_path, monkeypatch):
+    import backup_service
+    import settings_service
+    from datetime import datetime
+
+    old = settings_service.get('backup')
+    monkeypatch.setattr(backup_service, 'BACKUP_DIR', tmp_path)
+    try:
+        # 参数校验
+        assert client.put('/api/settings', headers=admin, json={'backup': {'interval_hours': 0}}).status_code == 400
+        assert client.put('/api/settings', headers=admin, json={'backup': {'keep_count': 0}}).status_code == 400
+        r = client.put('/api/settings', headers=admin,
+                       json={'backup': {'enabled': True, 'interval_hours': 2, 'keep_count': 2}})
+        assert r.status_code == 200
+        assert settings_service.get('backup')['interval_hours'] == 2
+
+        # 手动备份不影响自动备份判定与清理
+        backup_service.create_backup('admin', note='手动')
+        now = datetime.now()
+        assert backup_service.run_auto_backup_if_due(now=now) is not None
+        # 未到间隔不重复备份
+        assert backup_service.run_auto_backup_if_due(now=datetime.now()) is None
+        # 模拟到期，共生成 3 份自动备份：保留 2 份，最旧的被清理
+        for i in range(2):
+            res = backup_service.run_auto_backup_if_due(now=datetime.now() + __import__('datetime').timedelta(hours=3))
+            assert res is not None
+        autos = backup_service.auto_backups()
+        assert len(autos) == 2
+        assert all(a['auto'] for a in autos)
+        assert all(a['filename'].startswith('backup_auto_') for a in autos)
+        files = sorted(p.name for p in tmp_path.glob('backup_*.zip'))
+        assert sum(1 for f in files if f.startswith('backup_auto_')) == 2
+        assert any(f for f in files if f.startswith('backup_2'))  # 手动备份仍在
+
+        # 关闭后不再触发
+        client.put('/api/settings', headers=admin, json={'backup': {'enabled': False}})
+        assert backup_service.run_auto_backup_if_due(now=datetime.now() + __import__('datetime').timedelta(days=5)) is None
+
+        st = _data(client.get('/api/backups/auto', headers=admin))
+        assert st['auto_count'] == 2 and st['last_at']
+    finally:
+        client.put('/api/settings', headers=admin, json={'backup': old})

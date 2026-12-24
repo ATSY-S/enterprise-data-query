@@ -62,7 +62,7 @@ docker compose up -d --build
 8. **评测平台**：6 类评测集（去重 143 题，含真实库期望值生成的 58 题）、在线跑批、分类通过率、失败类型分布、Badcase 回流、质量看板。
 9. **可观测与运维**：请求量 / 成功率 / P50 / P95 / 缓存命中 / 模型 Token 与费用 / 分阶段耗时 / 慢查询 / 告警；数据源切换（SQLite / MySQL，只读校验）、备份恢复、系统设置热更新、API Key 与开放接口。
 
-体验与工程：Ctrl+K 全局搜索、深色模式、只读分享页（免登录、可撤销、带有效期）、Word / PDF 报告、收藏、SSE 流式执行步骤、Docker、GitHub Actions CI、压测脚本、145 个自动化测试。
+体验与工程：Ctrl+K 全局搜索、深色模式、只读分享页（免登录、可撤销、带有效期）、Word / PDF 报告、收藏、SSE 流式执行步骤、Docker、GitHub Actions CI、压测脚本、146 个自动化测试。
 
 ## 目录
 
@@ -74,7 +74,7 @@ backend/   后端：api 路由 / 查询编排 / SQL 服务与工具（守卫、�
 data/      SQLite 业务库、元数据库、导入上传文件
 eval/      评测集、出题与期望值生成脚本
 frontend/  Vue 3 + Element Plus + ECharts 6（18 个视图）
-tests/     145 个测试（守卫、鉴权、语义层、导入质量、评测匹配、报告、平台能力回归）
+tests/     146 个测试（守卫、鉴权、语义层、导入质量、评测匹配、报告、平台能力回归）
 scripts/   smoke.py 冒烟自检、load_test.py 并发压测
 docs/      各版本更新说明、运维手册、图表规范、评测体系说明等
 output/    导出 Excel / 报告 / 备份 / 审计归档 / 压测报告（运行产物）

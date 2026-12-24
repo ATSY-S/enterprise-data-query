@@ -210,6 +210,37 @@ except Exception:
     logger.exception('启动后台告警巡检失败')
 
 
+def _start_backup_scheduler() -> None:
+    """后台自动备份：按系统设置中的 backup 策略到点做快照并清理过期自动备份。
+
+    检查间隔由 BACKUP_CHECK_SECONDS 控制（默认 60 秒），0 表示关闭；是否启用、
+    备份周期、保留份数都在「设置 → 告警与保留」里改，不重启即时生效。
+    """
+    interval = settings.backup_check_seconds
+    if interval <= 0:
+        logger.info('后台自动备份已关闭（BACKUP_CHECK_SECONDS=0）')
+        return
+
+    def _loop():
+        stop = threading.Event()
+        while not stop.wait(interval):
+            try:
+                res = backup_service.run_auto_backup_if_due()
+                if res:
+                    logger.info('自动备份完成：%s，清理旧备份 %s 份', res.get('filename'), len(res.get('pruned') or []))
+            except Exception:
+                logger.exception('自动备份失败')
+
+    threading.Thread(target=_loop, name='backup-scheduler', daemon=True).start()
+    logger.info('后台自动备份已启动，检查间隔 %s 秒', interval)
+
+
+try:
+    _start_backup_scheduler()
+except Exception:
+    logger.exception('启动后台自动备份失败')
+
+
 # ---------- 健康检查 ----------
 @app.get('/api/health')
 def health() -> ApiResponse:
@@ -738,6 +769,13 @@ def dictionary(user: CurrentUser) -> ApiResponse:
 def backups(user: CurrentUser) -> ApiResponse:
     rbac_service.require_perm(user, 'datasource:manage')
     return ok(backup_service.list_backups())
+
+
+@app.get('/api/backups/auto')
+def backup_auto_status(user: CurrentUser) -> ApiResponse:
+    """自动备份策略与最近一次执行情况（页面展示用）。"""
+    rbac_service.require_perm(user, 'datasource:manage')
+    return ok(backup_service.auto_backup_status())
 
 
 @app.post('/api/backups')

@@ -50,6 +50,8 @@ class Settings(BaseSettings):
     query_rate_window: int = Field(default=60, ge=10, description='模型调用限流窗口（秒）')
     alert_check_seconds: int = Field(default=300, ge=0, le=86400,
                                        description='后台告警巡检间隔（秒），0 表示关闭')
+    backup_check_seconds: int = Field(default=60, ge=0, le=86400,
+                                        description='后台自动备份检查间隔（秒），0 表示关闭')
 
     # 数据库：sqlite（默认）或 mysql
     db_type: str = Field(default='sqlite', description='业务库类型 sqlite/mysql')
