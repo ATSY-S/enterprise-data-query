@@ -38,3 +38,6 @@ miaoda_demo/
 .idea/
 .DS_Store
 Thumbs.db
+
+# WorkBuddy 画布辅助文件
+*.miora
