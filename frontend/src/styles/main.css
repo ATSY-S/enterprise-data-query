@@ -136,6 +136,24 @@ html[data-theme="dark"] {
   --muted: #9ca3af;
   --border: #243049;
   --success: #34d399;
+  /* Element Plus 语义变量：斑马纹 / 填充 / 文字 / 边框整体切到深色，避免局部仍用浅色底色 */
+  --el-bg-color: #111a2e;
+  --el-bg-color-page: #0b1220;
+  --el-bg-color-overlay: #16233d;
+  --el-fill-color: #16233d;
+  --el-fill-color-light: #16233d;
+  --el-fill-color-lighter: #0f1a30;
+  --el-fill-color-extra-light: #0f1a30;
+  --el-text-color-primary: #e5e7eb;
+  --el-text-color-regular: #cbd5e1;
+  --el-text-color-secondary: #9ca3af;
+  --el-text-color-placeholder: #64748b;
+  --el-border-color: #2b3b5c;
+  --el-border-color-light: #243049;
+  --el-border-color-lighter: #1e2b45;
+  --el-border-color-extra-light: #1a243c;
+  --el-disabled-bg-color: #16233d;
+  --el-disabled-text-color: #64748b;
 }
 html[data-theme="dark"] body { background: #0b1220; color: var(--text); }
 html[data-theme="dark"] .main { background: linear-gradient(135deg,#0b1220 0%,#0f172a 50%,#0b1220 100%); }

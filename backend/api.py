@@ -678,6 +678,15 @@ def semantic_trace_api(question: str, user: CurrentUser) -> ApiResponse:
     return ok(semantic.trace(question, allowed))
 
 
+@app.get('/api/semantics/coverage')
+def semantic_coverage_api(user: CurrentUser, all: int = 0) -> ApiResponse:
+    """语义层覆盖率：字段说明 + 口径引用 + 口径完整度，供指标口径页展示缺口。"""
+    import semantic
+    rbac_service.require_perm(user, 'metrics:view')
+    include = bool(all) and rbac_service.has_perm(user, 'metrics:manage')
+    return ok(semantic.coverage(include_unpublished=include))
+
+
 @app.get('/api/cache')
 def cache_info(_admin: AdminUser) -> ApiResponse:
     return ok(cache_service.cache_info())

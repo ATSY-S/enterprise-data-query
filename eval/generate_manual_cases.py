@@ -61,10 +61,12 @@ def main():
             "SELECT COUNT(*) FROM orders WHERE store_id=? AND status='已完成' "
             "AND substr(order_date,1,4)='2025'", (sid,))
 
-    # 5) 活动核销率（最多 12 题）
-    for aid, name in cur.execute("SELECT id, activity_name FROM activities ORDER BY id LIMIT 12").fetchall():
+    # 5) 活动核销率（最多 12 题）。同名活动会按渠道投放多个（如 2024年1月夏日大促 有微信/抖音两场），
+    #    问题必须带渠道限定，否则同一句话对应两个不同答案，评测无法判定对错。
+    for aid, name, channel in cur.execute(
+            "SELECT id, activity_name, channel FROM activities ORDER BY id LIMIT 12").fetchall():
         add('业务指标',
-            f'{name}的核销率是多少？',
+            f'{name}（{channel}渠道）的核销率是多少？',
             "SELECT ROUND(SUM(CASE WHEN status='已核销' THEN 1 ELSE 0 END)*1.0/COUNT(id), 4) "
             "FROM coupons WHERE activity_id=?", (aid,))
 

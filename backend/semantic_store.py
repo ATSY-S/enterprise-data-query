@@ -15,35 +15,91 @@ KINDS = {'metric': '指标', 'dimension': '维度', 'term': '术语'}
 VALID_STATUS = ('draft', 'pending', 'published', 'disabled')
 
 
-def _seed_defaults(c) -> None:
-    """从 semantic.py 默认定义灌库，只在表为空时执行。"""
-    n = c.execute('SELECT COUNT(*) FROM semantic_items').fetchone()[0]
-    if n:
-        return
+def _default_rows() -> list[tuple]:
+    """内置口径清单：(kind, name, expr, filter_sql, desc, aliases, sort_order)。"""
     import semantic  # 延迟导入，避免循环依赖
+    aliases = semantic.default_aliases()
+
+    def _al(kind: str, name: str) -> str:
+        return json.dumps(aliases.get((kind, name), []), ensure_ascii=False)
+
+    rows: list[tuple] = []
     for name, meta in semantic.METRICS.items():
         expr = meta.get('formula') or (
             f"{meta['agg']}({meta['field']})" if meta.get('field') and meta.get('agg')
             else meta.get('field', ''))
-        c.execute('''INSERT OR IGNORE INTO semantic_items
-            (kind,name,expr,filter_sql,desc,aliases,status,version,sort_order,updated_by,updated_at,created_at)
-            VALUES('metric',?,?,?,?,'[]','published',1,0,'system',?,?)''',
-                  (name, expr, meta.get('filter', ''), meta.get('desc', ''),
-                   store.now_iso(), store.now_iso()))
+        rows.append(('metric', name, expr, meta.get('filter', ''), meta.get('desc', ''),
+                     _al('metric', name), 0))
     order = 0
     for name, desc in semantic.DIMENSIONS.items():
         order += 1
-        c.execute('''INSERT OR IGNORE INTO semantic_items
-            (kind,name,expr,filter_sql,desc,aliases,status,version,sort_order,updated_by,updated_at,created_at)
-            VALUES('dimension',?,'','',?,'[]','published',1,?,'system',?,?)''',
-                  (name, desc, order, store.now_iso(), store.now_iso()))
+        rows.append(('dimension', name, '', '', desc, _al('dimension', name), order))
     order = 0
     for name, desc in semantic.TERMS.items():
         order += 1
+        rows.append(('term', name, '', '', desc, _al('term', name), order))
+    return rows
+
+
+def _apply_default_aliases(c) -> None:
+    """给别名仍为空的条目补上默认别名（只补空值，不覆盖用户已维护的别名）。"""
+    import semantic
+    defaults = semantic.default_aliases()
+    rows = c.execute(
+        "SELECT * FROM semantic_items WHERE aliases IS NULL OR aliases IN ('', '[]')").fetchall()
+    changed = False
+    for r in rows:
+        al = defaults.get((r['kind'], r['name']))
+        if not al:
+            continue
+        nv = (r['version'] or 1) + 1
+        now = store.now_iso()
+        c.execute('UPDATE semantic_items SET aliases=?, version=?, updated_by=?, updated_at=? WHERE id=?',
+                  (json.dumps(al, ensure_ascii=False), nv, 'system', now, r['id']))
+        snap = _row(c.execute('SELECT * FROM semantic_items WHERE id=?', (r['id'],)).fetchone())
+        c.execute('''INSERT INTO semantic_versions(item_id,version,snapshot,changed_by,changed_at,change_note)
+                     VALUES(?,?,?,?,?,?)''',
+                  (r['id'], nv, json.dumps(snap, ensure_ascii=False), 'system', now, '补充默认别名'))
+        changed = True
+    if changed:
+        c.commit()
+
+
+# 内置口径同步版本：每次新增内置口径或默认别名时 +1；老库只同步一次，
+# 之后用户在管理端删掉内置口径也不会被「复活」。
+DEFAULTS_SYNC_VERSION = 3
+
+
+def _seed_defaults(c) -> None:
+    """灌入内置口径，并让老库一次性补齐新增条目与默认别名。
+
+    - 空库：按 semantic.py 默认定义整批灌入；
+    - 老库：同步版本落后时，用 INSERT OR IGNORE 补上新增的内置口径（如 发券量 / 核销数 / 券面额），
+      已存在的条目（含用户改过的定义）一律不动；别名仍为空的条目补默认别名并记版本。
+    """
+    rows = _default_rows()
+    now = store.now_iso()
+    n = c.execute('SELECT COUNT(*) FROM semantic_items').fetchone()[0]
+    synced = 0
+    try:
+        row = c.execute("SELECT value FROM app_settings WHERE key='semantic.defaults_sync'").fetchone()
+        synced = int(json.loads(row[0])) if row and row[0] else 0
+    except Exception:
+        synced = 0
+    if n and synced >= DEFAULTS_SYNC_VERSION:
+        return
+    for kind, name, expr, flt, desc, al, order in rows:
         c.execute('''INSERT OR IGNORE INTO semantic_items
             (kind,name,expr,filter_sql,desc,aliases,status,version,sort_order,updated_by,updated_at,created_at)
-            VALUES('term',?,'','',?,'[]','published',1,?,'system',?,?)''',
-                  (name, desc, order, store.now_iso(), store.now_iso()))
+            VALUES(?,?,?,?,?,?,'published',1,?,'system',?,?)''',
+                  (kind, name, expr, flt, desc, al, order, now, now))
+    c.commit()
+    if n:
+        _apply_default_aliases(c)
+    c.execute('''INSERT INTO app_settings(key,value,updated_by,updated_at) VALUES(?,?,?,?)
+                 ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_by=excluded.updated_by,
+                 updated_at=excluded.updated_at''',
+              ('semantic.defaults_sync', json.dumps(DEFAULTS_SYNC_VERSION), 'system', now))
     c.commit()
 
 

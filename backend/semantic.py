@@ -3,8 +3,10 @@
 对照 JimuChatBI / SuperSonic 的 semantic layer 思路，但保持轻量。
 """
 import json
+import re
 
 import db
+import fields
 
 # 口径约定：除预算、核销率等与订单状态无关的指标外，金额类与订单数类指标
 # 默认只统计 status='已完成' 的订单（取消/退款不计入经营结果）。
@@ -64,6 +66,20 @@ METRICS = {
         "filter": DONE,
         "desc": "订单优惠总额",
     },
+    "发券量": {
+        "field": "coupons.id",
+        "agg": "COUNT",
+        "desc": "已发放优惠券张数（含已领取、已核销、已过期三种状态）；核销率 = 核销数 / 发券量",
+    },
+    "核销数": {
+        "formula": "SUM(CASE WHEN coupons.status='已核销' THEN 1 ELSE 0 END)",
+        "desc": "已核销优惠券张数；可核销日期用 coupons.verify_date",
+    },
+    "券面额": {
+        "field": "coupons.discount_amount",
+        "agg": "SUM",
+        "desc": "已发放优惠券的面额合计，单位元",
+    },
 }
 
 DIMENSIONS = {
@@ -71,7 +87,8 @@ DIMENSIONS = {
     "城市": "stores.city",
     "品类": "products.category，查询结果需 JOIN order_items → products",
     "商品": "products.product_name",
-    "渠道": "activities.channel（分析核销率时用）",
+    "渠道": "activities.channel（分析核销率时用；取值 微信/抖音/小红书/支付宝小程序/线下门店）",
+    "活动": "activities.activity_name（名称自带年月前缀，如「2024年1月夏日大促」；同名活动按渠道多次投放，需结合渠道定位到唯一一场）",
     "会员等级": "customers.member_level，取值普通/银卡/金卡/白金",
     "客户类型": "customers.customer_type，取值个人客户/企业客户",
     "门店": "stores.store_name",
@@ -88,6 +105,45 @@ TERMS = {
     "环比": "与上一个相邻月份对比",
     "top": "按指标降序排列后取前 N 条",
 }
+
+# 默认别名：用户换一种说法提问时，口径溯源与提示词仍能命中同一口径。
+# 只收录业务里常用、且不会把不相关词误判成该口径的说法；管理端可为每个口径继续增删。
+DEFAULT_ALIASES = {
+    ("metric", "销售额"): ["营收", "销售收入", "成交额", "销售金额", "GMV"],
+    ("metric", "订单量"): ["订单数", "订单笔数"],
+    ("metric", "销量"): ["销售数量", "售出件数", "商品销量"],
+    ("metric", "客单价"): ["平均客单价", "AOV"],
+    ("metric", "核销率"): ["核销比例", "券核销率"],
+    ("metric", "预算"): ["活动预算"],
+    ("metric", "毛利"): ["毛利润", "毛利额"],
+    ("metric", "品类销售额"): ["品类销售", "分类销售额"],
+    ("metric", "折扣金额"): ["优惠金额", "优惠总额", "折扣总额"],
+    ("metric", "发券量"): ["发券数", "发券数量", "发券张数"],
+    ("metric", "核销数"): ["核销张数", "已核销数"],
+    ("metric", "券面额"): ["券面金额", "优惠券面额"],
+    ("dimension", "地区"): ["大区", "区域"],
+    ("dimension", "城市"): ["所在城市"],
+    ("dimension", "品类"): ["商品品类", "商品分类", "产品类别"],
+    ("dimension", "商品"): ["商品名称", "产品"],
+    ("dimension", "渠道"): ["投放渠道"],
+    ("dimension", "活动"): ["活动名称", "营销活动"],
+    ("dimension", "会员等级"): ["会员级别"],
+    ("dimension", "客户类型"): ["客户类别"],
+    ("dimension", "门店"): ["门店名称", "店铺"],
+    ("dimension", "支付方式"): ["付款方式", "支付渠道"],
+    ("term", "近期/最近"): ["最近", "近期"],
+    ("term", "旺季"): ["销售旺季"],
+    ("term", "淡季"): ["销售淡季"],
+    ("term", "VIP客户"): ["VIP", "高端客户"],
+    ("term", "同比"): ["同比增长", "年同比"],
+    ("term", "环比"): ["环比增长", "月环比"],
+    ("term", "top"): ["前N", "前几", "TopN", "排名前"],
+}
+
+
+def default_aliases() -> dict[tuple[str, str], list[str]]:
+    """内置口径的默认别名（seed 与老库补齐共用）。"""
+    return {k: list(v) for k, v in DEFAULT_ALIASES.items()}
 
 
 # 表结构定义（单一数据源）
@@ -145,9 +201,18 @@ def _dynamic_semantics():
         metrics[k] = {
             'expr': (v.get('formula') or (f"{v['agg']}({v['field']})" if v.get('field') and v.get('agg')
                                           else v.get('field', ''))),
-            'filter': v.get('filter', ''), 'desc': v.get('desc', ''), 'aliases': [],
+            'filter': v.get('filter', ''), 'desc': v.get('desc', ''),
+            'aliases': list(DEFAULT_ALIASES.get(('metric', k), [])),
         }
     return metrics, dict(DIMENSIONS), dict(TERMS)
+
+
+def _columns_of(table: str) -> list[str]:
+    """从 TABLE_SCHEMAS 的 ``table(c1, c2)`` 形式解析列名。"""
+    schema = TABLE_SCHEMAS.get(table, '')
+    if '(' not in schema or ')' not in schema:
+        return []
+    return [c.strip() for c in schema[schema.index('(') + 1:schema.rindex(')')].split(',')]
 
 
 def _select_tables(question: str, allowed_tables: list[str] | None = None) -> list[str]:
@@ -189,9 +254,10 @@ def _build_schema(tables: list[str]) -> str:
         f"数据库为 {backend}，当前问题相关表 {len(tables)} 张。只允许 SELECT，禁止任何 DML/DDL。",
         dialect,
         "",
-        "表结构：",
+        "表结构（括号内为字段中文含义）：",
     ]
-    lines.extend(TABLE_SCHEMAS[t] for t in tables)
+    # 字段说明直接内联到表结构行，模型不必翻到别的段落对照
+    lines.extend(fields.inline_schema_line(t, _columns_of(t)) for t in tables)
     lines.extend(["", "已验证的关联关系（只能使用这些 JOIN）："])
     table_set = set(tables)
     for join in JOINS:
@@ -260,6 +326,102 @@ def _aliases_of(name: str) -> list[str]:
         return [a for a, target in semantic_store.aliases_map().items() if target == name]
     except Exception:
         return []
+
+
+TABLE_LABELS = {
+    'orders': '订单表', 'order_items': '订单明细表', 'customers': '客户表',
+    'products': '商品表', 'stores': '门店表', 'employees': '员工表',
+    'activities': '活动表', 'coupons': '优惠券表',
+}
+
+
+def coverage(include_unpublished: bool = False) -> dict:
+    """语义层覆盖率：字段是否「有说明」「被口径引用」，以及口径条目本身的完整度。
+
+    - 字段有说明：fields.FIELD_NOTES 为该表该列写了中文含义（会随表结构进入提示词）
+    - 字段被引用：某个已发布的指标 / 维度 / 术语在表达式、筛选条件或说明里点名了 table.column
+    - 字段已覆盖：以上二者满足其一；缺口 = 既没说明也没被引用
+    """
+    try:
+        import semantic_store
+        items = semantic_store.list_items(include_unpublished=include_unpublished)
+        source = 'db'
+    except Exception:
+        # 元库不可用时退回内置定义，至少保证口径数量正确
+        metrics, dims, terms = _dynamic_semantics()
+        items = []
+        for name, meta in metrics.items():
+            items.append({'kind': 'metric', 'name': name, 'expr': meta.get('expr', ''),
+                          'filter_sql': meta.get('filter', ''), 'desc': meta.get('desc', ''),
+                          'aliases': meta.get('aliases') or [], 'status': 'published'})
+        for name, desc in dims.items():
+            items.append({'kind': 'dimension', 'name': name, 'expr': '', 'filter_sql': '',
+                          'desc': desc, 'aliases': [], 'status': 'published'})
+        for name, desc in terms.items():
+            items.append({'kind': 'term', 'name': name, 'expr': '', 'filter_sql': '',
+                          'desc': desc, 'aliases': [], 'status': 'published'})
+        source = 'memory'
+    kind_label = {'metric': '指标', 'dimension': '维度', 'term': '术语'}
+    published = [it for it in items if it.get('status') == 'published']
+    # 只有已发布的条目会进入提示词，这里也只按它们统计引用
+    texts = []
+    for it in published:
+        blob = ' '.join([it.get('expr') or '', it.get('filter_sql') or '',
+                         it.get('desc') or '', ' '.join(it.get('aliases') or [])])
+        texts.append((it['kind'], it['name'], blob))
+
+    tables = []
+    gaps = []
+    totals = {'total': 0, 'documented': 0, 'referenced': 0, 'covered': 0}
+    for table in TABLE_SCHEMAS:
+        cols = []
+        for col in _columns_of(table):
+            note = fields.field_note(table, col)
+            pat = re.compile(rf'(?<![A-Za-z0-9_]){re.escape(table)}\.{re.escape(col)}(?![A-Za-z0-9_])')
+            refs = [{'kind': k, 'kind_label': kind_label[k], 'name': nm}
+                    for k, nm, blob in texts if pat.search(blob)]
+            covered = bool(note) or bool(refs)
+            cols.append({'name': col, 'note': note, 'documented': bool(note),
+                         'referenced': bool(refs), 'references': refs, 'covered': covered})
+            if not covered:
+                gaps.append({'table': table, 'label': TABLE_LABELS.get(table, table),
+                             'column': col})
+        t_stat = {'table': table, 'label': TABLE_LABELS.get(table, table),
+                  'total': len(cols),
+                  'documented': sum(1 for c in cols if c['documented']),
+                  'referenced': sum(1 for c in cols if c['referenced']),
+                  'covered': sum(1 for c in cols if c['covered']),
+                  'columns': cols}
+        tables.append(t_stat)
+        for k in totals:
+            totals[k] += t_stat[k]
+
+    def _rate(n: int, d: int) -> float:
+        return round(n / d, 4) if d else 0.0
+
+    by_kind = {k: sum(1 for it in published if it['kind'] == k) for k in kind_label}
+    aliased = sum(1 for it in published if it.get('aliases'))
+    summary = {
+        'source': source,
+        'tables': len(tables),
+        'columns_total': totals['total'],
+        'columns_documented': totals['documented'],
+        'columns_referenced': totals['referenced'],
+        'columns_covered': totals['covered'],
+        'columns_gap': len(gaps),
+        'document_rate': _rate(totals['documented'], totals['total']),
+        'reference_rate': _rate(totals['referenced'], totals['total']),
+        'cover_rate': _rate(totals['covered'], totals['total']),
+        'items_total': len(published),
+        'items_aliased': aliased,
+        'alias_rate': _rate(aliased, len(published)),
+        'metrics': by_kind.get('metric', 0),
+        'dimensions': by_kind.get('dimension', 0),
+        'terms': by_kind.get('term', 0),
+        'prompt_chars': len(schema_text()),
+        'prompt_chars_pruned': len(schema_text('2025年各地区的销售额排名')),
+    }
+    return {'summary': summary, 'tables': tables, 'gaps': gaps}
 
 
 if __name__ == '__main__':

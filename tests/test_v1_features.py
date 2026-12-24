@@ -393,3 +393,51 @@ def test_auto_backup_policy_due_and_retention(client, admin, tmp_path, monkeypat
         assert st['auto_count'] == 2 and st['last_at']
     finally:
         client.put('/api/settings', headers=admin, json={'backup': old})
+
+
+def test_semantic_coverage_endpoint_and_dictionary_notes(client, admin):
+    """语义覆盖率接口 + 字段说明按表限定（coupons.status 不是订单状态）。"""
+    cov = _data(client.get('/api/semantics/coverage', headers=admin))
+    s = cov['summary']
+    assert s['columns_total'] == 51 and s['columns_gap'] == 0 and cov['gaps'] == []
+    assert s['metrics'] >= 12 and s['columns_referenced'] >= 20
+    assert len(cov['tables']) == 8
+    assert client.get('/api/semantics/coverage').status_code == 401
+    # 普通用户有 metrics:view，可以查看覆盖率
+    login = _data(client.post('/api/login', json={'username': 'user', 'password': 'user123'}))
+    user_hdr = {'Authorization': 'Bearer ' + login['token']}
+    assert client.get('/api/semantics/coverage', headers=user_hdr).status_code == 200
+
+    dic = _data(client.get('/api/dictionary', headers=admin))
+    notes = {(t['table'], c['name']): c['note'] for t in dic['tables'] for c in t['columns']}
+    assert '已核销' in notes[('coupons', 'status')] and '已完成/已取消/已退款' not in notes[('coupons', 'status')]
+    assert '订单状态' in notes[('orders', 'status')]
+    assert notes[('stores', 'city')] != notes[('customers', 'city')]
+    assert '员工表' in [t['label'] for t in dic['tables']]
+    # 导入模板表头说明同样用表限定语义
+    r = client.get('/api/import/template', params={'table': 'coupons'}, headers=admin)
+    assert r.status_code == 200 and 'status' in r.text
+    tips = import_service.template_csv('coupons')['tips']
+    assert 'status=券状态' in tips and 'verify_date=核销日期' in tips
+
+
+def test_alias_trace_through_api(client, admin):
+    trace = _data(client.get('/api/semantics/trace', params={'question': '营收最高的地区'}, headers=admin))
+    m = next((x for x in trace['metrics'] if x['name'] == '销售额'), None)
+    assert m and m['matched_by'] == 'alias'
+    assert trace['tables'], '应能裁剪出相关表'
+
+
+def test_eval_datasets_are_unambiguous():
+    """每个评测集内问题必须唯一（同一句话对应两个答案无法判定对错），全集题数随数据动态计算。"""
+    for key in ('random', 'seed7', 'extended', 'manual', 'questions'):
+        items = eval_service.load_dataset(key)
+        qs = [x['question'] for x in items]
+        assert qs and len(qs) == len(set(qs)), f'{key} 存在重复问题'
+    all_items = eval_service.load_dataset('all')
+    assert len(all_items) == 147
+    assert '147' in eval_service.dataset_label('all')
+    # 同名活动按渠道多场投放：核销率题必须带渠道限定
+    manual = eval_service.load_dataset('manual')
+    act_qs = [x['question'] for x in manual if '大促' in x['question']]
+    assert act_qs and all('渠道' in q for q in act_qs)

@@ -55,5 +55,54 @@ def test_mysql_dialect_follows_backend(monkeypatch):
 
 
 def test_nothing_else_changed_in_schema_size():
-    """提示词长度有上限：补齐口径后整体仍在 2.6k 字符以内。"""
-    assert len(semantic.schema_text()) < 2600
+    """提示词长度有上限：表结构内联 51 个字段的中文含义后，完整提示词仍在 4.2k 字符以内。"""
+    full = semantic.schema_text()
+    assert len(full) < 4200
+    # 按问题裁剪后应明显更短（典型问题只保留少量相关表）
+    assert len(semantic.schema_text('2025年各地区的销售额排名')) < len(full) * 0.8
+
+
+def test_schema_inlines_field_notes(full_schema):
+    """字段说明必须内联进表结构，模型才看得到未进入指标口径的列（如表结构里只有英文列名）。"""
+    assert 'stores(id 门店编号, store_name 门店名称' in full_schema
+    assert 'coupons(id 优惠券编号' in full_schema
+    assert 'status 券状态：已领取/已核销/已过期' in full_schema
+    assert 'actual_amount 订单实付金额' in full_schema
+    assert 'customer_type 客户类型：个人客户/企业客户' in full_schema
+
+
+def test_uncertain_fields_have_unambiguous_notes():
+    """同名列跨表含义不同，字段说明必须写明限定语，避免模型混用。"""
+    assert '门店所在城市' in semantic.fields.field_note('stores', 'city')
+    assert '客户注册城市' in semantic.fields.field_note('customers', 'city')
+    assert '券状态' in semantic.fields.field_note('coupons', 'status')
+    assert '订单状态' in semantic.fields.field_note('orders', 'status')
+    assert '已核销' in semantic.fields.field_note('coupons', 'status')
+    assert '已完成/已取消/已退款' not in semantic.fields.field_note('coupons', 'status')
+
+
+def test_default_aliases_seeded_and_traceable():
+    """默认别名要真正落库并参与命中溯源（营收 → 销售额）。"""
+    assert '营收' in semantic.DEFAULT_ALIASES[('metric', '销售额')]
+    tr = semantic.trace('营收最高的地区是哪些')
+    hit = next((m for m in tr['metrics'] if m['name'] == '销售额'), None)
+    assert hit and hit['matched_by'] == 'alias'
+    assert any(d['name'] == '地区' for d in tr['dimensions'])
+
+
+def test_coverage_reports_full_field_semantics():
+    """语义覆盖率：51 个字段全部有说明或口径引用，无缺口；被引用字段不少于 20 个。"""
+    cov = semantic.coverage()
+    s = cov['summary']
+    assert s['tables'] == 8
+    assert s['columns_total'] == 51 == s['columns_documented'] == s['columns_covered']
+    assert s['columns_gap'] == 0 and cov['gaps'] == []
+    assert s['document_rate'] == 1.0 and s['cover_rate'] == 1.0
+    assert s['columns_referenced'] >= 20
+    assert s['metrics'] >= 12 and s['dimensions'] >= 11 and s['terms'] == 7
+    assert s['items_aliased'] >= s['items_total'] - 1
+    assert s['prompt_chars_pruned'] < s['prompt_chars']
+    orders = next(t for t in cov['tables'] if t['table'] == 'orders')
+    col = next(c for c in orders['columns'] if c['name'] == 'actual_amount')
+    assert col['covered'] and col['documented'] and col['referenced']
+    assert any(r['name'] == '销售额' for r in col['references'])

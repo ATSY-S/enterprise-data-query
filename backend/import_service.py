@@ -17,13 +17,14 @@ import pandas as pd
 
 from config import DATABASE_PATH, HISTORY_DB
 import db
+import fields as field_semantic
 
 ALLOWED_TABLES = {'orders', 'order_items', 'customers', 'products', 'stores', 'activities', 'coupons'}
 AUTO_COLUMNS = {'id', 'order_no'}
 
 TABLE_LABELS = {
     'orders': '订单表', 'order_items': '订单明细表', 'customers': '客户表',
-    'products': '商品表', 'stores': '门店表', 'activities': '活动表', 'coupons': '优惠券表',
+    'products': '商品表', 'stores': '门店表', 'employees': '员工表', 'activities': '活动表', 'coupons': '优惠券表',
 }
 
 # 每张表的必填字段（导入文件缺少这些列或值为空都算错误）
@@ -52,6 +53,7 @@ UNIQUE_HINTS = {
     'coupons': ['activity_id', 'customer_id', 'store_id', 'receive_date'],
 }
 
+# 历史遗留的按列名说明：仅作兜底，表限定说明（coupons.status 与 orders.status 含义不同）见 fields.py
 COLUMN_NOTES = {
     'order_no': '订单号（唯一，可留空由系统生成）', 'order_date': '订单日期 YYYY-MM-DD',
     'customer_id': '客户编号（需已存在）', 'store_id': '门店编号（需已存在）',
@@ -110,7 +112,8 @@ def data_dictionary() -> dict:
                 'name': c['name'], 'type': c['type'] or 'TEXT',
                 'required': c['name'] in REQUIRED.get(table, []) or bool(c['notnull'] and not c['pk']),
                 'pk': bool(c['pk']), 'auto': c['name'] == 'id',
-                'note': COLUMN_NOTES.get(c['name'], ''),
+                # 字段说明优先取表限定语义（coupons.status 与 orders.status 含义不同）
+                'note': field_semantic.field_note(table, c['name']) or COLUMN_NOTES.get(c['name'], ''),
                 'sample': str(sample)[:40] if sample is not None else '',
                 'fk': (FOREIGN_KEYS.get(table, {}).get(c['name']) or None),
             })
@@ -472,7 +475,8 @@ def template_csv(table: str) -> dict:
     if samples:
         w.writerow(samples[:len(cols)])
     tips = '# 填写说明：' + '；'.join(
-        f'{c}={COLUMN_NOTES.get(c, ("必填" if c in REQUIRED.get(table, []) else "可选"))}' for c in cols)
+        f'{c}={field_semantic.field_note(table, c) or COLUMN_NOTES.get(c, ("必填" if c in REQUIRED.get(table, []) else "可选"))}'
+        for c in cols)
     text = '\ufeff' + buf.getvalue()
     return {'success': True, 'table': table, 'columns': cols,
             'required': REQUIRED.get(table, []),

@@ -925,7 +925,7 @@
   {
    "id": "m041",
    "category": "业务指标",
-   "question": "2024年1月夏日大促的核销率是多少？",
+   "question": "2024年1月夏日大促（微信渠道）的核销率是多少？",
    "oracle_sql": "SELECT ROUND(SUM(CASE WHEN status='已核销' THEN 1 ELSE 0 END)*1.0/COUNT(id), 4) FROM coupons WHERE activity_id=?",
    "params": [
     1
@@ -939,7 +939,7 @@
   {
    "id": "m042",
    "category": "业务指标",
-   "question": "2024年1月夏日大促的核销率是多少？",
+   "question": "2024年1月夏日大促（抖音渠道）的核销率是多少？",
    "oracle_sql": "SELECT ROUND(SUM(CASE WHEN status='已核销' THEN 1 ELSE 0 END)*1.0/COUNT(id), 4) FROM coupons WHERE activity_id=?",
    "params": [
     2
@@ -953,7 +953,7 @@
   {
    "id": "m043",
    "category": "业务指标",
-   "question": "2024年2月金秋大促的核销率是多少？",
+   "question": "2024年2月金秋大促（小红书渠道）的核销率是多少？",
    "oracle_sql": "SELECT ROUND(SUM(CASE WHEN status='已核销' THEN 1 ELSE 0 END)*1.0/COUNT(id), 4) FROM coupons WHERE activity_id=?",
    "params": [
     3
@@ -967,7 +967,7 @@
   {
    "id": "m044",
    "category": "业务指标",
-   "question": "2024年3月冬日大促的核销率是多少？",
+   "question": "2024年3月冬日大促（线下门店渠道）的核销率是多少？",
    "oracle_sql": "SELECT ROUND(SUM(CASE WHEN status='已核销' THEN 1 ELSE 0 END)*1.0/COUNT(id), 4) FROM coupons WHERE activity_id=?",
    "params": [
     4
@@ -981,7 +981,7 @@
   {
    "id": "m045",
    "category": "业务指标",
-   "question": "2024年3月冬日大促的核销率是多少？",
+   "question": "2024年3月冬日大促（支付宝小程序渠道）的核销率是多少？",
    "oracle_sql": "SELECT ROUND(SUM(CASE WHEN status='已核销' THEN 1 ELSE 0 END)*1.0/COUNT(id), 4) FROM coupons WHERE activity_id=?",
    "params": [
     5
@@ -995,7 +995,7 @@
   {
    "id": "m046",
    "category": "业务指标",
-   "question": "2024年4月春日大促的核销率是多少？",
+   "question": "2024年4月春日大促（微信渠道）的核销率是多少？",
    "oracle_sql": "SELECT ROUND(SUM(CASE WHEN status='已核销' THEN 1 ELSE 0 END)*1.0/COUNT(id), 4) FROM coupons WHERE activity_id=?",
    "params": [
     6
@@ -1009,7 +1009,7 @@
   {
    "id": "m047",
    "category": "业务指标",
-   "question": "2024年4月春日大促的核销率是多少？",
+   "question": "2024年4月春日大促（抖音渠道）的核销率是多少？",
    "oracle_sql": "SELECT ROUND(SUM(CASE WHEN status='已核销' THEN 1 ELSE 0 END)*1.0/COUNT(id), 4) FROM coupons WHERE activity_id=?",
    "params": [
     7
@@ -1023,7 +1023,7 @@
   {
    "id": "m048",
    "category": "业务指标",
-   "question": "2024年5月夏日大促的核销率是多少？",
+   "question": "2024年5月夏日大促（小红书渠道）的核销率是多少？",
    "oracle_sql": "SELECT ROUND(SUM(CASE WHEN status='已核销' THEN 1 ELSE 0 END)*1.0/COUNT(id), 4) FROM coupons WHERE activity_id=?",
    "params": [
     8
@@ -1037,7 +1037,7 @@
   {
    "id": "m049",
    "category": "业务指标",
-   "question": "2024年6月金秋大促的核销率是多少？",
+   "question": "2024年6月金秋大促（线下门店渠道）的核销率是多少？",
    "oracle_sql": "SELECT ROUND(SUM(CASE WHEN status='已核销' THEN 1 ELSE 0 END)*1.0/COUNT(id), 4) FROM coupons WHERE activity_id=?",
    "params": [
     9
@@ -1051,7 +1051,7 @@
   {
    "id": "m050",
    "category": "业务指标",
-   "question": "2024年6月金秋大促的核销率是多少？",
+   "question": "2024年6月金秋大促（支付宝小程序渠道）的核销率是多少？",
    "oracle_sql": "SELECT ROUND(SUM(CASE WHEN status='已核销' THEN 1 ELSE 0 END)*1.0/COUNT(id), 4) FROM coupons WHERE activity_id=?",
    "params": [
     10
@@ -1065,7 +1065,7 @@
   {
    "id": "m051",
    "category": "业务指标",
-   "question": "2024年7月冬日大促的核销率是多少？",
+   "question": "2024年7月冬日大促（微信渠道）的核销率是多少？",
    "oracle_sql": "SELECT ROUND(SUM(CASE WHEN status='已核销' THEN 1 ELSE 0 END)*1.0/COUNT(id), 4) FROM coupons WHERE activity_id=?",
    "params": [
     11
@@ -1079,7 +1079,7 @@
   {
    "id": "m052",
    "category": "业务指标",
-   "question": "2024年8月春日大促的核销率是多少？",
+   "question": "2024年8月春日大促（抖音渠道）的核销率是多少？",
    "oracle_sql": "SELECT ROUND(SUM(CASE WHEN status='已核销' THEN 1 ELSE 0 END)*1.0/COUNT(id), 4) FROM coupons WHERE activity_id=?",
    "params": [
     12

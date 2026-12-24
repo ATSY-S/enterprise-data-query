@@ -10,6 +10,75 @@
         所以「核销率」「客单价」这些词不会算错。支持在线增删改、别名、审批状态、版本快照与回滚；修改后即时生效。
         状态流转：草稿 draft → 待审核 pending → 已发布 published / 已停用 disabled，只有「已发布」会进入提示词。</div>
 
+      <!-- 语义覆盖率：字段说明 + 口径引用 + 别名完整度 -->
+      <div v-if="cov.summary" class="cov">
+        <div class="cov-head">
+          <span class="cov-title">语义覆盖率</span>
+          <el-tag size="small" :type="cov.summary.columns_gap ? 'warning' : 'success'">
+            {{ cov.summary.columns_gap ? `还有 ${cov.summary.columns_gap} 个字段未覆盖` : `${cov.summary.columns_total} 个字段全部覆盖` }}
+          </el-tag>
+          <span class="cov-sub">
+            已发布 {{ cov.summary.metrics }} 指标 · {{ cov.summary.dimensions }} 维度 · {{ cov.summary.terms }} 术语；
+            完整提示词 {{ cov.summary.prompt_chars }} 字符，典型问题裁剪后 {{ cov.summary.prompt_chars_pruned }} 字符
+          </span>
+          <el-button link size="small" style="margin-left:auto" @click="covOpen = !covOpen">
+            {{ covOpen ? '收起字段明细' : '查看字段明细' }}
+          </el-button>
+        </div>
+        <div class="cov-grid">
+          <div class="cov-item">
+            <div class="l">字段语义覆盖 <small>有说明或被口径引用</small></div>
+            <div class="v">{{ cov.summary.columns_covered }} / {{ cov.summary.columns_total }} <small>{{ pct(cov.summary.cover_rate) }}</small></div>
+            <el-progress :percentage="Math.round(cov.summary.cover_rate * 100)" :stroke-width="6" :show-text="false" />
+          </div>
+          <div class="cov-item">
+            <div class="l">字段说明 <small>随表结构进入提示词</small></div>
+            <div class="v">{{ cov.summary.columns_documented }} / {{ cov.summary.columns_total }} <small>{{ pct(cov.summary.document_rate) }}</small></div>
+            <el-progress :percentage="Math.round(cov.summary.document_rate * 100)" :stroke-width="6" :show-text="false" color="#0f766e" />
+          </div>
+          <div class="cov-item">
+            <div class="l">被业务口径直接引用 <small>表达式 / 筛选 / 说明点名</small></div>
+            <div class="v">{{ cov.summary.columns_referenced }} / {{ cov.summary.columns_total }} <small>{{ pct(cov.summary.reference_rate) }}</small></div>
+            <el-progress :percentage="Math.round(cov.summary.reference_rate * 100)" :stroke-width="6" :show-text="false" color="#b45309" />
+          </div>
+          <div class="cov-item">
+            <div class="l">口径别名完整度 <small>含默认别名的条目</small></div>
+            <div class="v">{{ cov.summary.items_aliased }} / {{ cov.summary.items_total }} <small>{{ pct(cov.summary.alias_rate) }}</small></div>
+            <el-progress :percentage="Math.round(cov.summary.alias_rate * 100)" :stroke-width="6" :show-text="false" />
+          </div>
+        </div>
+        <div v-if="cov.gaps?.length" class="cov-gaps">
+          <el-tag v-for="g in cov.gaps" :key="g.table + '.' + g.column" size="small" type="warning" effect="plain">
+            {{ g.label }}.{{ g.column }}
+          </el-tag>
+          <span class="muted">以上字段既没有字段说明、也没被任何已发布口径引用，模型只能按列名猜含义。</span>
+        </div>
+        <div v-if="covOpen" class="cov-detail">
+          <el-table :data="cov.tables" size="small" stripe>
+            <el-table-column label="业务表" width="150">
+              <template #default="{row}">{{ row.label }} <span class="mono cov-tbl">{{ row.table }}</span></template>
+            </el-table-column>
+            <el-table-column label="覆盖" width="76">
+              <template #default="{row}">{{ row.covered }} / {{ row.total }}</template>
+            </el-table-column>
+            <el-table-column label="字段说明与被引用（已发布口径）" min-width="420">
+              <template #default="{row}">
+                <div v-for="c in row.columns" :key="c.name" class="cov-col">
+                  <span class="mono cov-col-name">{{ c.name }}</span>
+                  <span class="cov-note">{{ c.note || '—（无字段说明）' }}</span>
+                  <el-tag v-for="r in c.references" :key="r.kind + '-' + r.name" size="small" effect="plain"
+                          :type="r.kind === 'metric' ? 'success' : (r.kind === 'dimension' ? 'primary' : 'info')">{{ r.name }}</el-tag>
+                  <el-tag v-if="!c.covered" size="small" type="danger">缺口</el-tag>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="被引用" width="76">
+              <template #default="{row}">{{ row.referenced }} 列</template>
+            </el-table-column>
+          </el-table>
+        </div>
+      </div>
+
       <div class="toolbar">
         <el-input v-model="kw" size="small" placeholder="搜指标 / 维度 / 术语 / 别名，如 核销率、地区" clearable style="width:260px" />
         <el-select v-model="statusFilter" size="small" style="width:130px">
@@ -262,6 +331,8 @@ import { authHeader } from '../auth'
 const metrics = ref([]), dimensions = ref([]), terms = ref([])
 const canManage = ref(false)
 const fb = ref({})
+const cov = ref({ summary: null, tables: [], gaps: [] })
+const covOpen = ref(false)
 const loading = ref(false), busy = ref(false)
 const kw = ref(''), statusFilter = ref('')
 const traceQ = ref(''), traceRes = ref(null), traceLoading = ref(false)
@@ -274,7 +345,7 @@ const statusType = s => ({ published: 'success', pending: 'warning', draft: 'inf
 function match(item, q, st) {
   if (st && (item.status || 'published') !== st) return false
   if (!q) return true
-  return [item.name, item.expr, item.desc, item.filter, ...(item.aliases || [])].some(v => (v || '').toLowerCase().includes(q))
+  return [item.name, item.expr, item.desc, item.filter_sql, item.filter, ...(item.aliases || [])].some(v => (v || '').toLowerCase().includes(q))
 }
 const filtered = computed(() => {
   const q = kw.value.trim().toLowerCase()
@@ -298,6 +369,14 @@ async function load() {
   } catch (e) {
     ElMessage.error('加载语义层失败：' + (e.message || ''))
   } finally { loading.value = false }
+  loadCoverage()
+}
+
+async function loadCoverage() {
+  try {
+    const r = await axios.get('/api/semantics/coverage', { headers: authHeader() })
+    cov.value = r.data?.data ?? { summary: null, tables: [], gaps: [] }
+  } catch { /* 覆盖率是辅助信息，加载失败不影响口径维护 */ }
 }
 
 async function runTrace() {
@@ -402,6 +481,23 @@ onMounted(async () => {
         background: #f1f5f9; padding: 1px 6px; border-radius: 4px; }
 .filter-line, .alias-line { font-size: 11px; color: #9ca3af; margin-top: 2px; }
 .mini-empty { font-size: 12px; color: #9ca3af; padding: 14px 2px; }
+.cov { margin-top: 14px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
+.cov-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cov-title { font-size: 13px; font-weight: 600; color: var(--text); }
+.cov-sub { font-size: 12px; color: var(--muted); }
+.cov-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+.cov-item { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
+.cov-item .l { font-size: 12px; color: var(--muted); }
+.cov-item .l small { font-size: 11px; opacity: .8; }
+.cov-item .v { font-size: 18px; font-weight: 600; color: var(--brand-dark); margin: 4px 0 6px; }
+.cov-item .v small { font-size: 11px; font-weight: 400; color: var(--muted); }
+.cov-gaps { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; font-size: 12px; }
+.cov-detail { margin-top: 12px; }
+.cov-tbl { font-size: 11px; color: var(--muted); }
+.cov-col { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 2px 0; line-height: 1.7; }
+.cov-col-name { min-width: 96px; font-size: 11px; color: var(--brand-dark); }
+.cov-note { font-size: 12px; color: var(--muted); margin-right: 4px; }
+@media (max-width: 1100px) { .cov-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .fb-stats { display: flex; gap: 12px; flex-wrap: wrap; margin: 12px 0 4px; }
 .fb-stat { min-width: 150px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 8px; background: #f8fbff; }
 .fb-stat .l { font-size: 12px; color: var(--muted); }

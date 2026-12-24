@@ -19,9 +19,9 @@ from exceptions import NotFoundError, ValidationError
 
 EVAL_DIR = ROOT / 'eval'
 DATASETS = {
-    'all': {'label': '全部评测集（去重 100+ 题）', 'file': None},
+    'all': {'label': '全部评测集（去重）', 'file': None},
     'random': {'label': '随机 30 题（seed=42）', 'file': 'cases_random.json'},
-    'seed7': {'label': '种子 7（30 题）', 'file': 'cases_seed7.json'},
+    'seed7': {'label': '种子 7（5 题）', 'file': 'cases_seed7.json'},
     'extended': {'label': '扩展评测集（seed=2026）', 'file': 'cases_extended.json'},
     'manual': {'label': '人工补充评测集（58 题）', 'file': 'cases_manual.json'},
     'questions': {'label': '业务题库 30 题', 'file': 'questions.json'},
@@ -76,6 +76,13 @@ def load_dataset(name: str) -> list[dict]:
     return _load_file(name)
 
 
+def dataset_label(name: str) -> str:
+    """评测集展示名：all 的题数随文件去重结果动态计算，避免写死数字与数据不一致。"""
+    if name == 'all':
+        return f'全部评测集（去重 {len(load_dataset("all"))} 题）'
+    return DATASETS.get(name, {}).get('label', name)
+
+
 def dataset_overview() -> list[dict]:
     out = []
     for key, meta in DATASETS.items():
@@ -83,7 +90,7 @@ def dataset_overview() -> list[dict]:
         cats = {}
         for it in items:
             cats[it['category']] = cats.get(it['category'], 0) + 1
-        out.append({'key': key, 'label': meta['label'], 'count': len(items),
+        out.append({'key': key, 'label': dataset_label(key), 'count': len(items),
                     'categories': cats})
     return out
 
@@ -211,7 +218,7 @@ def run_eval(dataset: str, limit: int | None = None, user: dict | None = None) -
             fail_reasons[key] = fail_reasons.get(key, 0) + 1
     duration = round(time.time() - t0, 2)
     summary = {
-        'dataset': dataset, 'dataset_label': DATASETS[dataset]['label'],
+        'dataset': dataset, 'dataset_label': dataset_label(dataset),
         'total': total, 'passed': passed, 'accuracy': accuracy,
         'avg_elapsed': round(sum(x['elapsed'] for x in results) / total, 2) if total else 0,
         'total_retries': sum(x['retries'] for x in results),
@@ -233,6 +240,13 @@ def run_eval(dataset: str, limit: int | None = None, user: dict | None = None) -
     return summary
 
 
+def _run_label(dataset: str, total: int | None = None) -> str:
+    """历史记录展示名：all 按该次实际执行的题数标注（历史运行题数可能不同），其余取静态标签。"""
+    if dataset == 'all' and total:
+        return f'全部评测集（去重 {int(total)} 题）'
+    return DATASETS.get(dataset, {}).get('label', dataset)
+
+
 def list_runs(limit: int = 30) -> list[dict]:
     with store.conn() as c:
         rows = c.execute('''SELECT id,ts,username,dataset,total,passed,accuracy,avg_elapsed,
@@ -241,7 +255,7 @@ def list_runs(limit: int = 30) -> list[dict]:
     out = []
     for r in rows:
         d = dict(r)
-        d['dataset_label'] = DATASETS.get(d['dataset'], {}).get('label', d['dataset'])
+        d['dataset_label'] = _run_label(d['dataset'], d.get('total'))
         out.append(d)
     return out
 
@@ -252,6 +266,7 @@ def get_run(run_id: int) -> dict:
     if not r:
         raise NotFoundError('评测记录不存在')
     d = dict(r)
+    d['dataset_label'] = _run_label(d['dataset'], d.get('total'))
     try:
         d['details'] = json.loads(d['details'] or '{}')
     except Exception:
