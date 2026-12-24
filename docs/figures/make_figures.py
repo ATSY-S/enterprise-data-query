@@ -137,17 +137,25 @@ def save(fig, name):
 # 图1 系统总体架构
 # ----------------------------------------------------------------------------
 def fig_architecture():
-    W, H = 14.0, 8.97
+    """分层架构图：自上而下为 用户 → 展示层 → 接口层 → 服务层 → 数据层，
+    层间以成对的向下/向上箭头表示请求与响应，并标注协议/用途。"""
+    W, H = 14.0, 9.00
     fig, ax = new_fig(W, H)
-    cx0, cx1 = 2.72, 13.82
-    tag_x, tag_w = 0.18, 2.42
+    tag_x, tag_w = 0.18, 2.36
+    cx0 = 2.74
 
+    # ---- 用户（入口） ----
+    node(ax, 3.60, 8.30, 6.80, 0.52, "用户：业务用户、数据分析师、系统管理员",
+         fc=GREY_F, ec=EDGE, tfs=6.9, radius=0.26, head=False)
+    arrow(ax, [(7.00, 8.30), (7.00, 7.90)])
+    txt(ax, 7.14, 8.10, "浏览器访问", fs=5.9, color=MUTED, ha="left")
+
+    # ---- 四层外框与左侧层标签 ----
     layers = [
-        # y, h, 层名, 说明行
-        (6.81, 1.98, "展示层", ["Vue 3、Element Plus", "ECharts，18 个页面"]),
-        (5.55, 1.00, "接口层", ["FastAPI", "114 个接口"]),
-        (1.54, 3.75, "服务层", ["9 大能力域", "93 项功能点"]),
-        (0.18, 1.10, "数据层", ["业务库、元数据库", "大语言模型"]),
+        (6.74, 1.16, "展示层", ["Vue 3、Element Plus", "ECharts，18 个页面"]),
+        (5.16, 1.00, "接口层", ["FastAPI", "114 个接口"]),
+        (1.84, 2.72, "服务层", ["9 大能力域", "93 项功能点"]),
+        (0.18, 1.06, "数据层", ["业务库、元数据库", "大语言模型"]),
     ]
     for y, h, name, subs in layers:
         rect(ax, 0.18, y, 13.64, h, fc=GREY_L, ec="#C4CAD3", lw=0.6)
@@ -155,54 +163,68 @@ def fig_architecture():
         items = [(name, 8.4, True, INK)] + [(s, 5.9, False, MUTED) for s in subs]
         stack(ax, tag_x + tag_w / 2, y + h / 2, items)
 
-    # --- 展示层 ---
-    row1 = ["智能查询", "数据概览", "指标口径", "数据导入", "导入审批", "数据源管理"]
-    row2 = ["评测平台", "系统监控", "系统设置", "查询历史", "我的收藏", "我的账号"]
-    w, gap = 1.75, 0.12
-    for i, s in enumerate(row1):
-        node(ax, cx0 + i * (w + gap), 8.05, w, 0.66, s, tfs=7.2, ec=CARD_E, fc="#FFFFFF")
-    for i, s in enumerate(row2):
-        node(ax, cx0 + i * (w + gap), 7.31, w, 0.66, s, tfs=7.2, ec=CARD_E, fc="#FFFFFF")
-    txt(ax, cx0, 7.10, "另含用户与角色、操作审计等 6 个页面，共 18 个页面",
-        fs=6.1, color=MUTED, ha="left")
+    # ---- 展示层：18 个页面，两行文字 ----
+    pages1 = "智能查询、数据概览、指标口径、数据导入、导入审批、数据源管理、评测平台、系统监控、系统设置"
+    pages2 = "查询历史、我的收藏、我的账号、用户与角色、操作审计、我的申请、系统说明、协议与隐私、登录"
+    txt(ax, 2.78, 7.50, pages1, fs=6.2, ha="left")
+    txt(ax, 2.78, 7.12, pages2, fs=6.2, ha="left")
 
-    # --- 接口层 ---
+    # ---- 接口层 ----
     api = [("REST 业务接口", "/api/*"),
            ("SSE 流式问数", "/api/query/stream"),
            ("开放问数（API Key）", "/api/v1/query")]
-    w = 3.60
-    for i, (t, s) in enumerate(api):
-        node(ax, cx0 + i * (w + 0.15), 5.67, w, 0.76, t, [s], fc="#FFFFFF", ec=EDGE, tfs=7.2, sfs=6.3)
+    w = 3.54
+    for i, (t, sub) in enumerate(api):
+        node(ax, 2.75 + i * (w + 0.15), 5.24, w, 0.84, t, [sub],
+             fc="#FFFFFF", ec=EDGE, tfs=7.2, sfs=6.3)
 
-    # --- 服务层 ---
+    # ---- 服务层：四组能力（组内条目为纯文字，不再套卡片） ----
     groups = [
         ("可信问数", ["多轮对话与澄清", "语义层口径注入", "SQL 生成与纠错重试", "SSE 步骤与缓存"]),
         ("质量与评测", ["导入质量校验", "导入审批", "批次回滚", "147 题评测与看板"]),
         ("洞察与分享", ["自动洞察", "图表与导出", "Word/PDF 报告", "只读分享与收藏"]),
         ("平台与治理", ["RBAC 与行级权限", "列级脱敏", "审计与 API Key", "监控告警与备份"]),
     ]
-    gw = 2.6775
+    gw, ggap = 2.65, 0.12
     for gi, (gt, items) in enumerate(groups):
-        gx = cx0 + gi * (gw + 0.13)
-        rect(ax, gx, 2.04, gw, 3.25, fc=CARD_F, ec=CARD_E, lw=0.7)
-        txt(ax, gx + gw / 2, 5.03, gt, fs=7.6, head=True, color=INK)
-        for k, s in enumerate(items):
-            node(ax, gx + 0.10, 4.27 - k * 0.71, gw - 0.20, 0.60, s, tfs=6.9, fc="#FFFFFF",
-                 ec=ITEM_E, lw=0.55)
-    node(ax, cx0, 1.54 + 0.08, cx1 - cx0, 0.40,
+        gx = cx0 + gi * (gw + ggap)
+        rect(ax, gx, 2.42, gw, 2.04, fc=CARD_F, ec=CARD_E, lw=0.7)
+        txt(ax, gx + gw / 2, 4.20, gt, fs=7.4, head=True, color=INK)
+        ax.plot([gx + 0.22, gx + gw - 0.22], [4.02, 4.02], color="#D5DAE1", lw=0.5, zorder=3)
+        for k, item in enumerate(items):
+            txt(ax, gx + gw / 2, 3.82 - k * 0.35, item, fs=6.3)
+    node(ax, cx0, 1.92, 10.96, 0.40,
          "公共支撑：元数据库访问（store）、配置（settings）、缓存（cache）、鉴权（dependencies）",
-         tfs=6.2, fc="#FFFFFF", ec=ITEM_E, lw=0.6, head=False)
+         tfs=6.1, fc="#FFFFFF", ec=ITEM_E, lw=0.6, head=False)
 
-    # --- 数据层 ---
+    # ---- 数据层 ----
     data = [
-        ("业务库", ["SQLite（可切换 MySQL）", "8 张业务表，61,929 行"], 3.40),
-        ("元数据库", ["20 余张表：语义、权限、会话", "审计、评测、告警"], 4.10),
-        ("大语言模型", ["DeepSeek API"], 3.30),
+        ("业务库", ["SQLite（可切换 MySQL）", "8 张业务表，61,929 行"], 3.24),
+        ("元数据库", ["20 余张表：语义、权限、会话", "审计、评测、告警"], 4.06),
+        ("大语言模型", ["DeepSeek API"], 3.36),
     ]
-    x = cx0
-    for t, subs, w in data:
-        node(ax, x, 0.27, w, 0.92, t, subs, fc=GREY_F, ec=GREY_E, tfs=7.2, sfs=6.2)
-        x += w + 0.15
+    x = 2.74
+    centers = []
+    for t, subs, dw in data:
+        node(ax, x, 0.25, dw, 0.87, t, subs, fc=GREY_F, ec=GREY_E, tfs=7.2, sfs=6.2)
+        centers.append(x + dw / 2)
+        x += dw + 0.14
+
+    # ---- 层间调用方向：成对的向下（请求）与向上（响应）箭头 ----
+    # 展示层 ↔ 接口层
+    arrow(ax, [(6.45, 6.74), (6.45, 6.16)])
+    arrow(ax, [(7.05, 6.16), (7.05, 6.74)])
+    txt(ax, 6.28, 6.45, "请求 / 响应", fs=5.9, color=MUTED, ha="right")
+    txt(ax, 7.22, 6.45, "HTTP / JSON、SSE 流式", fs=5.9, color=MUTED, ha="left")
+    # 接口层 ↔ 服务层
+    arrow(ax, [(6.45, 5.16), (6.45, 4.56)])
+    arrow(ax, [(7.05, 4.56), (7.05, 5.16)])
+    txt(ax, 6.28, 4.86, "请求 / 响应", fs=5.9, color=MUTED, ha="right")
+    txt(ax, 7.22, 4.86, "路由分发、鉴权校验", fs=5.9, color=MUTED, ha="left")
+    # 服务层 → 数据层
+    for cx, lb in zip(centers, ["SQL 读写", "元数据读写", "模型推理"]):
+        arrow(ax, [(cx, 1.84), (cx, 1.12)])
+        txt(ax, cx + 0.10, 1.48, lb, fs=5.8, color=MUTED, ha="left")
 
     save(fig, "fig1_architecture.png")
 
