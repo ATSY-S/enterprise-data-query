@@ -29,14 +29,14 @@ EDGE = "#333333"
 ARROW = "#333333"
 MUTED = "#595959"
 
-NAVY = "#1F3864"
-NAVY_L = "#DCE6F2"
-CARD_F = "#F3F6FB"
-CARD_E = "#8FA8C4"
-ITEM_E = "#C3D0E0"
-GREY_F = "#EDEDED"
+NAVY = "#2F4A6B"       # 关键处理描边（低饱和深蓝）
+NAVY_L = "#E6EDF6"     # 关键处理浅底
+CARD_F = "#F4F6F9"
+CARD_E = "#AEB6C2"
+ITEM_E = "#C3C9D2"
+GREY_F = "#F0F0F0"
 GREY_E = "#7F7F7F"
-GREY_L = "#F7F8FA"
+GREY_L = "#FAFAFA"
 
 OUT = os.path.dirname(os.path.abspath(__file__))
 DPI = 300
@@ -144,26 +144,26 @@ def fig_architecture():
 
     layers = [
         # y, h, 层名, 说明行
-        (6.81, 1.98, "展示层", ["Vue 3 · Element Plus", "ECharts · 18 个页面"]),
+        (6.81, 1.98, "展示层", ["Vue 3、Element Plus", "ECharts，18 个页面"]),
         (5.55, 1.00, "接口层", ["FastAPI", "114 个接口"]),
         (1.54, 3.75, "服务层", ["9 大能力域", "93 项功能点"]),
-        (0.18, 1.10, "数据层", ["业务库 · 元数据库", "大语言模型"]),
+        (0.18, 1.10, "数据层", ["业务库、元数据库", "大语言模型"]),
     ]
     for y, h, name, subs in layers:
         rect(ax, 0.18, y, 13.64, h, fc=GREY_L, ec="#C4CAD3", lw=0.6)
-        rect(ax, tag_x, y, tag_w, h, fc=NAVY, ec=NAVY, lw=0.6)
-        items = [(name, 8.4, True, "#FFFFFF")] + [(s, 5.9, False, "#D6DEEC") for s in subs]
+        rect(ax, tag_x, y, tag_w, h, fc="#E9ECF0", ec="#B6BDC7", lw=0.6)
+        items = [(name, 8.4, True, INK)] + [(s, 5.9, False, MUTED) for s in subs]
         stack(ax, tag_x + tag_w / 2, y + h / 2, items)
 
     # --- 展示层 ---
-    row1 = ["智能查询", "工作台", "指标口径", "数据导入", "导入审批", "数据源管理"]
+    row1 = ["智能查询", "数据概览", "指标口径", "数据导入", "导入审批", "数据源管理"]
     row2 = ["评测平台", "系统监控", "系统设置", "查询历史", "我的收藏", "我的账号"]
     w, gap = 1.75, 0.12
     for i, s in enumerate(row1):
         node(ax, cx0 + i * (w + gap), 8.05, w, 0.66, s, tfs=7.2, ec=CARD_E, fc="#FFFFFF")
     for i, s in enumerate(row2):
         node(ax, cx0 + i * (w + gap), 7.31, w, 0.66, s, tfs=7.2, ec=CARD_E, fc="#FFFFFF")
-    txt(ax, cx0, 7.10, "另含用户与角色、操作审计、登录、系统说明、协议与隐私、只读分享 6 个页面，共 18 个页面",
+    txt(ax, cx0, 7.10, "另含用户与角色、操作审计等 6 个页面，共 18 个页面",
         fs=6.1, color=MUTED, ha="left")
 
     # --- 接口层 ---
@@ -172,7 +172,7 @@ def fig_architecture():
            ("开放问数（API Key）", "/api/v1/query")]
     w = 3.60
     for i, (t, s) in enumerate(api):
-        node(ax, cx0 + i * (w + 0.15), 5.67, w, 0.76, t, [s], fc="#FFFFFF", ec=NAVY, tfs=7.2, sfs=6.3)
+        node(ax, cx0 + i * (w + 0.15), 5.67, w, 0.76, t, [s], fc="#FFFFFF", ec=EDGE, tfs=7.2, sfs=6.3)
 
     # --- 服务层 ---
     groups = [
@@ -185,18 +185,18 @@ def fig_architecture():
     for gi, (gt, items) in enumerate(groups):
         gx = cx0 + gi * (gw + 0.13)
         rect(ax, gx, 2.04, gw, 3.25, fc=CARD_F, ec=CARD_E, lw=0.7)
-        txt(ax, gx + gw / 2, 5.03, gt, fs=7.6, head=True, color=NAVY)
+        txt(ax, gx + gw / 2, 5.03, gt, fs=7.6, head=True, color=INK)
         for k, s in enumerate(items):
             node(ax, gx + 0.10, 4.27 - k * 0.71, gw - 0.20, 0.60, s, tfs=6.9, fc="#FFFFFF",
                  ec=ITEM_E, lw=0.55)
     node(ax, cx0, 1.54 + 0.08, cx1 - cx0, 0.40,
-         "公共支撑：元数据库访问（store） · 配置（settings） · 缓存（cache） · 鉴权（dependencies）",
+         "公共支撑：元数据库访问（store）、配置（settings）、缓存（cache）、鉴权（dependencies）",
          tfs=6.2, fc="#FFFFFF", ec=ITEM_E, lw=0.6, head=False)
 
     # --- 数据层 ---
     data = [
-        ("业务库", ["SQLite（可切换 MySQL）", "8 张业务表 · 61,929 行"], 3.40),
-        ("元数据库", ["20 余张表：语义 · 权限 · 会话", "审计 · 评测 · 告警"], 4.10),
+        ("业务库", ["SQLite（可切换 MySQL）", "8 张业务表，61,929 行"], 3.40),
+        ("元数据库", ["20 余张表：语义、权限、会话", "审计、评测、告警"], 4.10),
         ("大语言模型", ["DeepSeek API"], 3.30),
     ]
     x = cx0
@@ -219,7 +219,7 @@ def fig_query_flow():
     c1 = y1 + h1 / 2
     node(ax, 0.20, y1, 1.50, h1, "用户提问", fc=GREY_F, ec=EDGE, radius=h1 / 2, tfs=7.2)
     diamond(ax, 2.80, c1, 0.93, 0.50, ["信息是否", "充分？"])
-    node(ax, 4.20, y1, 2.60, h1, "多轮改写与语义注入", ["已发布口径 · 表结构"], tfs=7.0)
+    node(ax, 4.20, y1, 2.60, h1, "多轮改写与语义注入", ["已发布口径、表结构"], tfs=7.0)
     node(ax, 7.15, y1, 2.25, h1, "模型生成 SQL", ["DeepSeek API"], fc=NAVY_L, ec=NAVY, tfs=7.2)
 
     arrow(ax, [(1.70, c1), (1.87, c1)])
@@ -238,14 +238,14 @@ def fig_query_flow():
     arrow(ax, [(7.70, 7.43), (7.70, 5.55), (1.13, 5.55), (1.13, 5.23)])
 
     # 人工确认与干预（可选）
-    node(ax, 9.75, 6.35, 2.80, 0.95, "人工确认与干预", ["确认模式：先看 SQL", "编辑 SQL · 重新生成"],
+    node(ax, 9.75, 6.35, 2.80, 0.95, "人工确认与干预", ["确认模式：先看 SQL", "编辑 SQL、重新生成"],
          fc="#FFFFFF", ec=EDGE, lw=0.7, ls="--", tfs=6.9, sfs=6.1)
     arrow(ax, [(9.75, 6.82), (9.15, 6.82), (9.15, 7.43)], ls="--")
 
     # ---- 第二行：校验与执行（y 4.18 ~ 5.23）----
     y2, h2 = 4.18, 1.05
     c2 = y2 + h2 / 2
-    node(ax, 0.20, y2, 2.95, h2, "SQL 安全校验", ["只读 · 单语句 · 表白名单", "行级范围 · EXPLAIN 阈值"],
+    node(ax, 0.20, y2, 2.95, h2, "SQL 安全校验", ["只读、单语句、表白名单", "行级范围、EXPLAIN 阈值"],
          fc="#FFFFFF", ec=EDGE, tfs=7.2, sfs=6.1)
     diamond(ax, 4.12, c2, 0.78, 0.50, ["校验", "通过？"])
     node(ax, 5.25, y2, 1.60, h2, "执行 SQL", ["行数上限保护"], fc="#FFFFFF", ec=EDGE, tfs=7.0, sfs=6.1)
@@ -278,10 +278,10 @@ def fig_query_flow():
     # ---- 第三行：规范化 → 洞察 → 结果去向（y 0.18 ~ 1.28）----
     y3, h3 = 0.18, 1.22
     c3 = y3 + h3 / 2
-    node(ax, 0.20, y3, 2.45, h3, "结果规范化", ["列级脱敏 · 截断提示"], fc="#FFFFFF", ec=EDGE, tfs=7.0)
-    node(ax, 2.90, y3, 2.30, h3, "自动洞察与图表", ["口径溯源 · 步骤耗时"], fc="#FFFFFF", ec=EDGE, tfs=7.0, sfs=6.1)
+    node(ax, 0.20, y3, 2.45, h3, "结果规范化", ["列级脱敏、截断提示"], fc="#FFFFFF", ec=EDGE, tfs=7.0)
+    node(ax, 2.90, y3, 2.30, h3, "自动洞察与图表", ["口径溯源、步骤耗时"], fc="#FFFFFF", ec=EDGE, tfs=7.0, sfs=6.1)
     node(ax, 5.50, y3, 4.70, h3, "结果呈现与导出",
-         ["数据表格：列显隐 · 筛选 · 排序 · 下钻", "Excel 导出 · Word / PDF 报告", "只读分享 · 收藏"],
+         ["数据表格：列显隐、筛选、排序、下钻", "Excel 导出、Word/PDF 报告", "只读分享、收藏"],
          fc=NAVY_L, ec=NAVY, tfs=7.0, sfs=6.1)
     arrow(ax, [(2.65, c3), (2.90, c3)])
     arrow(ax, [(5.20, c3), (5.50, c3)])
@@ -301,9 +301,9 @@ def fig_import_flow():
     c1 = y1 + h1 / 2
     top = [
         (0.20, 1.95, "上传文件", ["CSV / Excel 模板"]),
-        (2.40, 2.20, "解析与预览", ["表头 · 行数 · 预览"]),
+        (2.40, 2.20, "解析与预览", ["表头、行数、预览"]),
         (4.85, 2.50, "选择目标表", ["字段映射与类型核对"]),
-        (7.60, 3.30, "行级质量校验", ["必填 · 类型 · 超长 · 格式"]),
+        (7.60, 3.30, "行级质量校验", ["必填、类型、重复、外键"]),
     ]
     for x, w, t, subs in top:
         node(ax, x, y1, w, h1, t, subs, fc="#FFFFFF", ec=EDGE, tfs=7.2, sfs=6.1)
@@ -316,7 +316,7 @@ def fig_import_flow():
 
     # 存在异常 → 异常标注与处理
     node(ax, 8.60, 4.80, 5.20, 1.20, "异常标注与处理",
-         ["逐行标注：行号 · 字段 · 原因 · 级别", "修正后重新校验，或跳过异常行（skip_invalid）"],
+         ["逐行标注：行号、字段、原因、级别", "修正后重新校验，或跳过异常行（skip_invalid）"],
          fc="#F5DFDD", ec="#8B2A22", tfs=7.2, sfs=6.1)
     arrow(ax, [(9.25, 6.38), (9.25, 6.00)])
     txt(ax, 9.12, 6.19, "存在异常", fs=6.2, color=MUTED, ha="right")
@@ -339,9 +339,9 @@ def fig_import_flow():
     arrow(ax, [(11.20, 3.65), (11.20, 3.37)])
 
     # ---- 左下：入库与批次回滚 ----
-    node(ax, 0.20, 1.30, 4.20, 0.95, "提交入库", ["写入业务表 · 生成批次记录"],
+    node(ax, 0.20, 1.30, 4.20, 0.95, "提交入库", ["写入业务表、生成批次记录"],
          fc=NAVY_L, ec=NAVY, tfs=7.2, sfs=6.1)
-    node(ax, 0.20, 0.18, 4.20, 0.95, "批次回滚", ["按批次删除 · 全过程写入审计日志"],
+    node(ax, 0.20, 0.18, 4.20, 0.95, "批次回滚", ["按批次删除、全过程写入审计日志"],
          fc=GREY_F, ec=GREY_E, tfs=7.2, sfs=6.1)
     arrow(ax, [(2.30, 1.30), (2.30, 1.13)], start=True, end=True)
 
@@ -361,25 +361,25 @@ def fig_eval_monitor():
 
     panels = [
         (0.15, 6.40, "（a）评测闭环", [
-            ("评测集 147 题", "随机生成 · 手工标注 · 扩展题目", GREY_F, GREY_E),
-            ("批量执行与逐格比对", "执行准确率 · 分类通过率 · 失败类型", "#FFFFFF", EDGE),
-            ("badcase 分析", "错题回流为评测用例", "#FFFFFF", EDGE),
-            ("改进措施", "补充口径 · 调整提示词 · 修正规则", NAVY_L, NAVY),
-            ("版本回归与看板对比", "accuracy 趋势 · 验证改进效果", NAVY_L, NAVY),
+            ("评测集 147 题", "随机生成、人工编写、扩展题目", GREY_F, GREY_E),
+            ("批量执行与逐格比对", "执行准确率、分类通过率、失败类型", "#FFFFFF", EDGE),
+            ("Badcase 分析", "错题回流为评测用例", "#FFFFFF", EDGE),
+            ("改进措施", "补充口径、调整提示词、修正规则", NAVY_L, NAVY),
+            ("版本回归与看板对比", "准确率趋势、验证改进效果", NAVY_L, NAVY),
         ]),
         (7.45, 6.40, "（b）运营监控闭环", [
-            ("事件与指标采集", "成功率 · P50/P95 · 缓存命中 · Token · 慢查询", GREY_F, GREY_E),
+            ("事件与指标采集", "成功率、P50/P95、缓存命中、Token、慢查询", GREY_F, GREY_E),
             ("后台巡检（每 300 秒）", "失败率 / 模型失败 / 慢查询规则评估", "#FFFFFF", EDGE),
-            ("生成告警并通知管理员", "写入告警 · 站内通知", "#FFFFFF", EDGE),
+            ("生成告警并通知管理员", "写入告警、站内通知", "#FFFFFF", EDGE),
             ("告警处理与归档", "监控趋势复盘", NAVY_L, NAVY),
-            ("调整系统配置与规则", "修正阈值 · 定位并解决问题", NAVY_L, NAVY),
+            ("调整系统配置与规则", "修正阈值、定位并解决问题", NAVY_L, NAVY),
         ]),
     ]
     bh, gap = 0.92, 0.34
     top = 6.25
     for px, pw, title, steps in panels:
         rect(ax, px, 0.15, pw, H - 0.30, fc="#FAFAFB", ec="#B4BCC7", lw=0.6)
-        txt(ax, px + pw / 2, 6.60, title, fs=8.0, head=True, color=NAVY)
+        txt(ax, px + pw / 2, 6.60, title, fs=8.0, head=True, color=INK)
         bx, bw = px + 0.35, pw - 0.70
         for i, (t, sub, fc, ec) in enumerate(steps):
             y = top - i * (bh + gap) - bh
@@ -394,11 +394,11 @@ def fig_eval_monitor():
         else:
             lane, bx_out = px + pw - 0.18, bx + bw
         arrow(ax, [(bx_out, y_last), (lane, y_last), (lane, y_first), (bx_out, y_first)],
-              ls="--", color=NAVY)
+              ls="--", color="#4B5563")
 
     # 两闭环相互反哺
-    arrow(ax, [(6.55, 3.05), (7.45, 3.05)], start=True, end=True, color=NAVY)
-    txt(ax, 7.00, 3.40, "反哺", fs=6.6, color=NAVY)
+    arrow(ax, [(6.55, 3.05), (7.45, 3.05)], start=True, end=True, color="#4B5563")
+    txt(ax, 7.00, 3.40, "反哺", fs=6.6, color="#4B5563")
 
     save(fig, "fig4_eval_monitor.png")
 
